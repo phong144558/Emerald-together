@@ -1,0 +1,18 @@
+--- a/src/battle_controllers.c	2026-12-30 21:19:28.461558233 +0000
++++ b/src/battle_controllers.c	2026-12-30 21:25:52.188682734 +0000
+@@ -12,6 +12,7 @@
+ #include "task.h"
+ #include "util.h"
+ #include "constants/abilities.h"
++#include "hoenn_netplay.h"
+ 
+ static EWRAM_DATA u8 sLinkSendTaskId = 0;
+ static EWRAM_DATA u8 sLinkReceiveTaskId = 0;
+@@ -95,6 +96,7 @@
+         InitSinglePlayerBtlControllers();
+ 
+     SetBattlePartyIds();
++    HoennNetplay_AdjustBattleControllers();
+ 
+     if (!(gBattleTypeFlags & BATTLE_TYPE_MULTI))
+     {

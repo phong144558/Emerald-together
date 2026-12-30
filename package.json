@@ -12,7 +12,8 @@
     "build": "node scripts/copy-wasm.mjs && vite build && node scripts/copy-wasm.mjs --dist",
     "start": "node server/index.mjs",
     "test": "node --test test/*.test.mjs",
-    "check:no-rom": "node scripts/check-no-rom.mjs"
+    "check:no-rom": "node scripts/check-no-rom.mjs",
+    "check:same-origin": "node scripts/check-same-origin.mjs && node scripts/check-browser-origin.mjs"
   },
   "dependencies": {
     "@nostplay/mgba-core": "1.0.3",

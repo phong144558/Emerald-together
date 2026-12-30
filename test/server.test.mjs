@@ -46,6 +46,11 @@ test("relay joins a room, rejects a bad passphrase, and forwards presence", asyn
     assert.equal(health.status, 200);
     assert.equal(health.headers.get("cross-origin-opener-policy"), "same-origin");
     assert.equal(health.headers.get("cross-origin-embedder-policy"), "require-corp");
+    const csp = health.headers.get("content-security-policy") || "";
+    assert.match(csp, /default-src 'self'/);
+    assert.match(csp, /connect-src 'self'/);
+    assert.match(csp, /wasm-unsafe-eval/);
+    assert.doesNotMatch(csp, /https?:/);
 
     const host = await open(port);
     host.send(JSON.stringify({ t: "join", create: true, room: "TEST01", pass: "friends", name: "Host" }));
@@ -68,6 +73,16 @@ test("relay joins a room, rejects a bad passphrase, and forwards presence", asyn
     assert.equal(presence.x, 12);
     assert.equal(presence.nm, "BRENDAN");
     assert.equal(presence.id, joined.id);
+
+    const mailboxWait = waitFor(guest, (msg) => msg.t === "m");
+    host.send(JSON.stringify({
+      t: "m", g: 0, n: 16, x: 8, y: 15, f: 1, gd: 0, ib: 0, ow: 1, pc: 1,
+      nm: "QkVOREFO", party: "", ph: 0, role: 0, seed: 0, turn: 0, wild: "", ch: "",
+    }));
+    const mailbox = await mailboxWait;
+    assert.equal(mailbox.x, 8);
+    assert.equal(mailbox.n, 16);
+    assert.equal(mailbox.id, joined.id);
 
     host.close();
     guest.close();

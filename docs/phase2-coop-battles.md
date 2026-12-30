@@ -1,42 +1,36 @@
-# Phase 2: co-op battles
+# Phase 2: in-game co-op
 
-Phase 1 only shares overworld presence. Two players can stand on the same map and see each other. They cannot enter one battle together.
+Phase 2 moves presence and wild co-op battles into the patched Pokemon Emerald ROM. The browser does not draw other players, battle menus, or battle state on top of the emulator.
 
-## Recommended approach
+## What the player sees
 
-The practical path is a **user-applied patch** built from pokeemerald or pokeemerald-expansion, not live RAM surgery on a stock Emerald ROM.
+After a clean US Emerald ROM is patched, two players on the same map see each other as ordinary overworld characters. Those characters are object events spawned by the game and drawn by the GBA sprite engine, so they sort behind trees and roofs and walk with the usual animation.
 
-A stock wild encounter starts a single battle with one player battler. A co-op fight needs the battle engine to treat the encounter as a double battle in which both human players control one side, wild Pokemon occupy the other side, and both clients agree on turn order, RNG, HP, and the end of the battle.
+When both players are nearby and one of them enters a wild encounter, the patched game starts a double battle. Each player controls their own Pokemon with the game's own battle interface. A catch belongs to the player whose battler threw the ball.
 
-pokeemerald-expansion already has link, partner, and multi-battle scaffolding that vanilla Emerald does not. A patch can:
+Trainer and boss co-op battles are not part of this phase.
 
-1. Detect that a second local-group player is on the same map and in range when a wild encounter starts.
-2. Start a double battle with the partner as the second player-side battler.
-3. Exchange battle inputs and a battle seed over the existing room WebSocket.
-4. Keep each player's own party, bag, and save. Only the battle session is shared.
+## How the pieces fit
 
-Each player would apply the same patch to their own legally obtained ROM, in the browser or with a local patcher. The server still never receives ROM bytes.
+1. Each player loads a Pokemon Emerald US ROM they own. If the file is the clean retail ROM (SHA1 `f3ae088181bf583e55daf962a92bb46f4f1d07b7`), the page applies `patches/emerald-coop.bps` locally. The ROM and the patched copy stay in that browser.
+2. The patched game publishes its map, position, party, and battle choices into a mailbox at `0x0203F000`.
+3. The page reads that mailbox and writes the other players' mailbox bytes back. It does this by editing the emulator savestate and restoring it, because the packaged mGBA core can snapshot RAM but has no bus-write call.
+4. The room WebSocket carries those mailbox bytes to the other players. The server relays JSON. It never receives a ROM.
+5. The patched game spawns remote players and runs the co-op battle. Disconnecting during a battle makes the remaining game supply a default action for the missing partner after a short wait.
 
-## Why RAM-level battle sync is a poor first choice
+The canvas overlay from phase 1 is off. It can be turned back on only with `?debugOverlay=1`, and that debug view is not the co-op renderer.
 
-Driving a stock battle by writing RAM looks smaller, but the battle engine assumes one local player:
+## Patch contents
 
-- `gBattleMons`, battle controllers, and the battle script are built for the vanilla battler layout.
-- RNG (`gRngValue` at `0x03005D80`) diverges as soon as one client takes an extra frame.
-- Catching, experience, evolution, and the post-battle script all write the local save. Mirroring those writes from outside the game races the battle scripts.
-- A desync inside a battle is much harder to repair than a missed overworld position packet.
+Source changes live in `patches/pokeemerald/` against pret/pokeemerald commit `d2e25d26edb99e4341377c8c42af1c41e452a635`. That commit builds a ROM whose SHA1 matches the retail US/EU image.
 
-RAM reads are enough to *observe* a battle. They are not a reliable way to *run* a shared one.
+`scripts/build-coop-patch.sh` applies those patches, builds the ROM in a work directory, and writes the BPS. The repository stores the source patches and the BPS. It does not store a `.gba` file.
 
-## Risks
+The mailbox layout is in `patches/pokeemerald/include_hoenn_netplay.h.patch`.
 
-- **ROM mismatch.** Both players must run the same patched build. A stock BPEE ROM and a patched ROM will not share battle RAM layouts.
-- **Determinism.** Both games must start from the same seed and apply inputs on the same turn boundaries. Frame timing in the browser emulator will drift unless the patch locks the battle to exchanged commands.
-- **Partial parties.** One player may have one healthy Pokemon. The patch has to define what the second battler slot does.
-- **Disconnects.** If the partner drops mid-battle, the remaining player needs a defined fallback: finish as a single battle, or flee without corrupting the save.
-- **Save safety.** Battle code writes party HP, PP, and experience. A failed sync must not leave one save half-updated.
-- **Scope.** Trainer battles, catching, and running away each need their own rules. Phase 2 should start with wild double battles only.
+## Limits
 
-## What phase 1 already leaves in place
-
-The WebSocket relay forwards small JSON messages inside a room. Phase 2 can add a `battle` message type beside presence without changing ROM handling, IndexedDB saves, or the rule that game bytes stay on the player's machine.
+- Both players need the same patch. A stock ROM will not publish the mailbox.
+- Co-op wild battles are for two nearby players. Extra players in the room can still appear on the map, up to three remote characters.
+- Battle sync is lockstep: both games use the shared seed and the exchanged move choices. A late choice waits instead of guessing, until the disconnect fallback.
+- The browser verification path depends on the patched ROM. Automated tests in this repository do not load a commercial ROM.

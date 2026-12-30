@@ -1,0 +1,54 @@
+--- a/src/battle_main.c	2026-12-30 21:19:28.465558322 +0000
++++ b/src/battle_main.c	2026-12-30 21:26:22.432419095 +0000
+@@ -56,10 +56,12 @@
+ #include "constants/items.h"
+ #include "constants/moves.h"
+ #include "constants/party_menu.h"
+-#include "constants/rgb.h"
++#include "hoenn_netplay.h"
+ #include "constants/songs.h"
+ #include "constants/trainers.h"
++#include "constants/rgb.h"
+ #include "cable_club.h"
++#include "hoenn_netplay.h"
+ 
+ extern const struct BgTemplate gBattleBgTemplates[];
+ extern const struct WindowTemplate *const gBattleWindowTemplates[];
+@@ -593,7 +595,12 @@
+     AllocateMonSpritesGfx();
+     RecordedBattle_ClearFrontierPassFlag();
+ 
+-    if (gBattleTypeFlags & BATTLE_TYPE_MULTI)
++    if (HoennNetplay_IsCoopBattle())
++    {
++        CB2_InitBattleInternal();
++        gBattleCommunication[MULTIUSE_STATE] = 0;
++    }
++    else if (gBattleTypeFlags & BATTLE_TYPE_MULTI)
+     {
+         if (gBattleTypeFlags & BATTLE_TYPE_RECORDED)
+         {
+@@ -3902,6 +3909,7 @@
+     SpecialStatusesClear();
+     *(&gBattleStruct->absentBattlerFlags) = gAbsentBattlerFlags;
+     BattlePutTextOnWindow(gText_EmptyString3, B_WIN_MSG);
++    HoennNetplay_OnTurnStart();
+     gBattleMainFunc = HandleTurnActionSelectionState;
+     ResetSentPokesToOpponentValue();
+ 
+@@ -4009,6 +4017,7 @@
+ 
+     *(&gBattleStruct->absentBattlerFlags) = gAbsentBattlerFlags;
+     BattlePutTextOnWindow(gText_EmptyString3, B_WIN_MSG);
++    HoennNetplay_OnTurnStart();
+     gBattleMainFunc = HandleTurnActionSelectionState;
+     gRandomTurnNumber = Random();
+ 
+@@ -4538,6 +4547,7 @@
+     if (gBattleCommunication[ACTIONS_CONFIRMED_COUNT] == gBattlersCount)
+     {
+         RecordedBattle_CheckMovesetChanges(B_RECORD_MODE_RECORDING);
++        HoennNetplay_OnTurnResolved();
+         gBattleMainFunc = SetActionsAndBattlersTurnOrder;
+ 
+         if (gBattleTypeFlags & BATTLE_TYPE_INGAME_PARTNER)

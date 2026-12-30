@@ -65,7 +65,7 @@ export class RoomHub {
       return;
     }
     const text = typeof data === "string" ? data : data.toString("utf8");
-    if (text.length > 1800) {
+    if (text.length > 12000) {
       send(client.ws, { t: "err", code: "too_large", msg: "Message too large." });
       return;
     }
@@ -87,6 +87,10 @@ export class RoomHub {
     }
     if (msg.t === "p") {
       this.relayPresence(client, msg);
+      return;
+    }
+    if (msg.t === "m") {
+      this.relayMailbox(client, msg);
       return;
     }
     if (msg.t === "leave") {
@@ -137,7 +141,7 @@ export class RoomHub {
       send(client.ws, { t: "err", code: "room_full", msg: "That room already has 4 players." });
       return;
     }
-    room.players.set(client.id, { id: client.id, name, presence: null });
+    room.players.set(client.id, { id: client.id, name, presence: null, mailbox: null });
     room.touched = now();
     if (!room.players.has(room.hostId)) room.hostId = client.id;
     client.room = room.code;
@@ -160,6 +164,9 @@ export class RoomHub {
       if (peer.id !== client.id && peer.presence) {
         send(client.ws, { t: "p", id: peer.id, ...peer.presence });
       }
+      if (peer.id !== client.id && peer.mailbox) {
+        send(client.ws, { t: "m", id: peer.id, ...peer.mailbox });
+      }
     }
   }
 
@@ -174,6 +181,19 @@ export class RoomHub {
     player.presence = presence;
     room.touched = now();
     this.broadcast(room, { t: "p", id: client.id, ...presence }, client.id);
+  }
+
+  relayMailbox(client, msg) {
+    if (!client.room) return;
+    const room = this.rooms.get(client.room);
+    if (!room) return;
+    const player = room.players.get(client.id);
+    if (!player) return;
+    const mailbox = compactMailbox(msg);
+    if (!mailbox) return;
+    player.mailbox = mailbox;
+    room.touched = now();
+    this.broadcast(room, { t: "m", id: client.id, ...mailbox }, client.id);
   }
 
   broadcast(room, payload, exceptId) {
@@ -248,5 +268,20 @@ function compactPresence(msg) {
     out[key] = Math.trunc(value);
   }
   out.nm = safeText(msg.nm, 12);
+  return out;
+}
+
+function compactMailbox(msg) {
+  const nums = ["g", "n", "x", "y", "f", "gd", "ib", "ow", "pc", "ph", "role", "seed", "turn"];
+  const out = {};
+  for (const key of nums) {
+    const value = Number(msg[key]);
+    if (!Number.isFinite(value)) return null;
+    out[key] = Math.trunc(value);
+  }
+  out.nm = safeText(msg.nm, 16);
+  out.party = safeText(msg.party, 900);
+  out.wild = safeText(msg.wild, 320);
+  out.ch = safeText(msg.ch, 24);
   return out;
 }

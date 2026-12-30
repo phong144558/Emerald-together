@@ -14,11 +14,31 @@ const host = process.env.HOST || "0.0.0.0";
 const app = express();
 app.disable("x-powered-by");
 
-app.use((req, res, next) => {
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "worker-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+function setIsolation(res) {
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
   res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
   res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
   res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Security-Policy", CSP);
+  res.setHeader("Referrer-Policy", "no-referrer");
+}
+
+app.use((req, res, next) => {
+  setIsolation(res);
   next();
 });
 
@@ -33,9 +53,7 @@ app.get("/api/health", (_req, res) => {
 app.use(express.static(dist, {
   index: "index.html",
   setHeaders(res) {
-    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-    res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
-    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    setIsolation(res);
   },
 }));
 
@@ -52,7 +70,7 @@ const hub = new RoomHub();
 const wss = new WebSocketServer({
   noServer: true,
   perMessageDeflate: false,
-  maxPayload: 2048,
+  maxPayload: 16384,
 });
 
 server.on("upgrade", (req, socket, head) => {

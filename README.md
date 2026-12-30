@@ -2,7 +2,7 @@
 
 Private-group browser app for playing **Pokemon Emerald (US, game code BPEE)** with a few friends. Each player loads their own `.gba` file. The ROM and save stay in that browser's IndexedDB. The server never receives ROM bytes.
 
-Phase 1 is co-presence: 2–4 players join a passphrase-protected room and see each other on the overworld when they share a map. Co-op battles are not included. See [docs/phase2-coop-battles.md](docs/phase2-coop-battles.md).
+Phase 2 is in-game co-op. After the ROM patch, other players appear as real Emerald characters, and two nearby players can fight a wild encounter together in the game's own double-battle screen. See [docs/phase2-coop-battles.md](docs/phase2-coop-battles.md).
 
 This repository does not contain a Pokemon ROM, a GBA BIOS, or Nintendo assets. Use a ROM you own.
 
@@ -12,7 +12,7 @@ This repository does not contain a Pokemon ROM, a GBA BIOS, or Nintendo assets. 
 - A Pokemon Emerald US ROM (`BPEE`) that you provide locally
 - A current Chrome, Edge, or Firefox
 
-`@thenick775/mgba-wasm` was evaluated first. Its public API can run a game and export battery saves, but it does not expose GBA memory reads. Presence needs those reads, so the emulator core is `@nostplay/mgba-core` 1.0.3 (mGBA 0.11.1, HLE BIOS, no BIOS file required). RAM is read from the core savestate. The layout is documented in [docs/ram-layout.md](docs/ram-layout.md).
+The emulator core is `@nostplay/mgba-core` 1.0.3 (mGBA 0.11.1, HLE BIOS, no BIOS file required). The page reads and writes the patched game's EWRAM mailbox by editing a savestate and restoring it. The game itself draws remote players and runs co-op battles.
 
 ## Local run
 
@@ -24,9 +24,11 @@ npm start
 
 Open [http://localhost:8080](http://localhost:8080).
 
-1. Choose your Emerald `.gba`. It is checked for game code `BPEE` and cached in IndexedDB, so a later visit reloads it.
+1. Choose your Emerald `.gba`. It is checked for game code `BPEE` and cached in IndexedDB, so a later visit reloads it. A clean retail ROM (SHA1 `f3ae088181bf583e55daf962a92bb46f4f1d07b7`) is patched in the browser with the bundled `.bps`. You can also apply that patch yourself before loading the file.
 2. Create a room with a passphrase, or join with the room code and the same passphrase.
-3. Walk around. Other players on the same map appear as an overlay on the GBA screen. The sidebar lists each player's map, coordinates, and first party species.
+3. Walk around. Other players on the same map appear inside the game as overworld characters. Stand near a partner and enter a wild encounter to start a co-op double battle. Each player chooses moves for their own Pokemon on the game's battle screen.
+
+The old canvas overlay is not part of the normal screen. Add `?debugOverlay=1` only if you need that debug drawing.
 
 Saves are written to IndexedDB while you play. **Export save** downloads a `.sav`. **Import save** loads one back into this browser.
 
@@ -52,9 +54,13 @@ Touch buttons appear on narrow screens.
 ```bash
 npm test
 npm run check:no-rom
+npm run build
+npm run check:same-origin
 ```
 
-The server tests start the relay, check the isolation headers, join a room, reject a bad passphrase, forward a presence packet, refuse a fifth socket, and refuse a binary WebSocket payload.
+The server tests start the relay, check the isolation headers and Content-Security-Policy, join a room, reject a bad passphrase, forward presence and mailbox packets, refuse a fifth socket, and refuse a binary WebSocket payload. `check:same-origin` scans the build for external `http(s)` hosts and opens the app in Chrome to fail on any request that is not same-origin.
+
+Rebuild the patch from source with `scripts/build-coop-patch.sh` after installing pret's agbcc toolchain. That script keeps the built ROM outside the repository.
 
 ## Azure App Service Free (F1), Linux, Node
 
@@ -94,9 +100,10 @@ npm install
 npm run build
 npm prune --omit=dev
 
-# Zip the files Azure should run. Do not zip the parent folder.
+# Zip the files Azure should run, including production node_modules.
+# The running app must not npm-install or download anything.
 zip -r ../emerald-together.zip \
-  package.json package-lock.json server dist \
+  package.json package-lock.json server dist node_modules \
   -x "*.gba" -x "*.sav"
 
 az group create --name <resource-group> --location <region>
@@ -135,7 +142,18 @@ az webapp deploy \
 
 Linux App Service does not use `web.config`. That file is included only for a Windows App Service deploy, where it sets the Node handler. On Linux, the startup command above is what matters.
 
-If you instead let Azure build the app, set `SCM_DO_BUILD_DURING_DEPLOYMENT=true` and include source files. The first start then runs `npm install` and `npm run build`, which can consume a large share of the F1 CPU quota.
+If you instead let Azure build the app, set `SCM_DO_BUILD_DURING_DEPLOYMENT=true` and include source files. That install happens at deploy time. After the app is running, the server does not fetch packages, patches, fonts, or emulator files from anywhere else.
+
+## Restricted network
+
+At runtime the browser and the server talk only to this app's own origin.
+
+- JavaScript, CSS, the mGBA `.wasm`, and `patches/emerald-coop.bps` are files in the deployed app.
+- The WebSocket URL is derived from `location`: `ws` on HTTP and `wss` on HTTPS, same host, path `/ws`.
+- There is no CDN, external font, analytics, WebRTC, STUN/TURN, or third-party login.
+- The ROM, the patch application, and the save stay in the player's browser. The page does not download a ROM, a BIOS, or a patch from another site.
+- Responses send `Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; ...`. `'self'` covers same-origin `ws` and `wss`. `wasm-unsafe-eval` is required for the mGBA WebAssembly core.
+- `npm run check:same-origin` fails if the build mentions an external host or if Chrome requests a URL outside the app origin.
 
 ### GitHub Actions
 
@@ -145,7 +163,7 @@ A manual workflow is in [`.github/workflows/azure-f1.yml`](.github/workflows/azu
 - `AZURE_WEBAPP_NAME`
 - `AZURE_RESOURCE_GROUP`
 
-Then run the workflow. It builds, prunes dev dependencies, and zip-deploys.
+Then run the workflow. It builds, checks same-origin output, prunes dev dependencies, and zip-deploys `node_modules` with the app so the running server does not install packages.
 
 ## Known limits
 
@@ -153,11 +171,11 @@ Then run the workflow. It builds, prunes dev dependencies, and zip-deploys.
 - **F1 WebSocket cap.** Four players can connect. A fifth connection is rejected with HTTP 503 and a clear message. Azure itself allows five WebSockets on Linux Free and returns HTTP 429 past that.
 - **F1 quotas.** Heavy emulator use is on each player's machine. The server only relays small presence packets. Even so, F1 can return 403 after the CPU or bandwidth quota is exhausted.
 - **Restarts.** Rooms disappear when the instance restarts. Clients retry. The previous host recreates the room with the same code and passphrase stored in that tab's session.
-- **Same map only.** The overlay draws a player only when map group and map number match. Connected maps are different map ids, so a friend one route over is listed in the sidebar and not drawn on your screen.
-- **No native sprites.** Other players are a canvas overlay. Drawing them as Emerald object events would need a ROM patch or unsafe writes into the game's sprite system. The overlay is the supported renderer.
-- **Stock Emerald only.** RAM addresses are for the US ROM, game code BPEE. Other languages and ROM hacks will not match.
-- **Real-ROM verification.** Automated tests use mocked Emerald memory and a relay. They do not load a commercial ROM.
+- **Same map only.** A remote player is spawned only when map group and map number match. A friend on the next route is listed in the sidebar and is not placed on your map.
+- **Patched Emerald only.** In-game sprites and co-op battles need the phase 2 patch. A stock ROM still runs, but it will not show other players.
+- **Two-player wild co-op.** Nearby partners share a wild double battle. Trainer and boss co-op battles are not included.
+- **Real-ROM verification.** The two-emulator check was run locally against a ROM built from the patch. The automated tests in this repository do not load a commercial ROM.
 
 ## Privacy
 
-The file picker reads the ROM in the page. The client stores the ROM and save in IndexedDB. WebSocket messages are room joins, pings, and small presence packets (map, coordinates, facing, name, gender, party count, first species). There is no ROM upload route.
+The file picker reads the ROM in the page. The client stores the ROM and save in IndexedDB. WebSocket messages are room joins, pings, and mailbox packets (map, coordinates, facing, party bytes, battle phase, seed, and move choices). There is no ROM upload route.

@@ -9,3 +9,5 @@ public/mgba/
 .DS_Store
 coverage/
 deploy.zip
+scripts/__pycache__/
+

@@ -1,0 +1,19 @@
+--- a/src/main.c	2026-12-30 21:19:28.509559304 +0000
++++ b/src/main.c	2026-12-30 21:25:38.264818119 +0000
+@@ -24,6 +24,7 @@
+ #include "main.h"
+ #include "trainer_hill.h"
+ #include "constants/rgb.h"
++#include "hoenn_netplay.h"
+ 
+ static void VBlankIntr(void);
+ static void HBlankIntr(void);
+@@ -187,6 +188,8 @@
+ 
+ static void CallCallbacks(void)
+ {
++    HoennNetplay_Tick();
++
+     if (gMain.callback1)
+         gMain.callback1();
+ 

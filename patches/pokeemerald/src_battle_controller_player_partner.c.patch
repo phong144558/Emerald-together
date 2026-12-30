@@ -1,0 +1,102 @@
+--- a/src/battle_controller_player_partner.c	2026-12-30 21:19:28.461558233 +0000
++++ b/src/battle_controller_player_partner.c	2026-12-30 21:26:04.748568534 +0000
+@@ -25,6 +25,7 @@
+ #include "window.h"
+ #include "constants/battle_anim.h"
+ #include "constants/songs.h"
++#include "hoenn_netplay.h"
+ #include "constants/trainers.h"
+ 
+ static void PlayerPartnerHandleGetMonData(void);
+@@ -1499,8 +1500,21 @@
+     PlayerPartnerBufferExecCompleted();
+ }
+ 
++static void HoennRemoteWaitAction(void)
++{
++    if (!HoennNetplay_RemoteChoiceReady(HOENN_CHOICE_ACTION))
++        return;
++    HoennNetplay_ApplyRemoteAction();
++    PlayerPartnerBufferExecCompleted();
++}
++
+ static void PlayerPartnerHandleChooseAction(void)
+ {
++    if (HoennNetplay_IsCoopBattle())
++    {
++        gBattlerControllerFuncs[gActiveBattler] = HoennRemoteWaitAction;
++        return;
++    }
+     AI_TrySwitchOrUseItem();
+     PlayerPartnerBufferExecCompleted();
+ }
+@@ -1510,11 +1524,25 @@
+     PlayerPartnerBufferExecCompleted();
+ }
+ 
++static void HoennRemoteWaitMove(void)
++{
++    if (!HoennNetplay_RemoteChoiceReady(HOENN_CHOICE_DETAIL))
++        return;
++    HoennNetplay_ApplyRemoteMove();
++    PlayerPartnerBufferExecCompleted();
++}
++
+ static void PlayerPartnerHandleChooseMove(void)
+ {
+     u8 chosenMoveId;
+     struct ChooseMoveStruct *moveInfo = (struct ChooseMoveStruct *)(&gBattleBufferA[gActiveBattler][4]);
+ 
++    if (HoennNetplay_IsCoopBattle())
++    {
++        gBattlerControllerFuncs[gActiveBattler] = HoennRemoteWaitMove;
++        return;
++    }
++
+     BattleAI_SetupAIData(ALL_MOVES_MASK);
+     chosenMoveId = BattleAI_ChooseMoveOrAction();
+ 
+@@ -1531,14 +1559,42 @@
+     PlayerPartnerBufferExecCompleted();
+ }
+ 
++static void HoennRemoteWaitItem(void)
++{
++    if (!HoennNetplay_RemoteChoiceReady(HOENN_CHOICE_DETAIL))
++        return;
++    HoennNetplay_ApplyRemoteItem();
++    PlayerPartnerBufferExecCompleted();
++}
++
+ static void PlayerPartnerHandleChooseItem(void)
+ {
++    if (HoennNetplay_IsCoopBattle())
++    {
++        gBattlerControllerFuncs[gActiveBattler] = HoennRemoteWaitItem;
++        return;
++    }
++    PlayerPartnerBufferExecCompleted();
++}
++
++static void HoennRemoteWaitSwitch(void)
++{
++    if (!HoennNetplay_RemoteChoiceReady(HOENN_CHOICE_DETAIL))
++        return;
++    HoennNetplay_ApplyRemoteSwitch();
+     PlayerPartnerBufferExecCompleted();
+ }
+ 
+ static void PlayerPartnerHandleChoosePokemon(void)
+ {
+-    s32 chosenMonId = GetMostSuitableMonToSwitchInto();
++    s32 chosenMonId;
++
++    if (HoennNetplay_IsCoopBattle())
++    {
++        gBattlerControllerFuncs[gActiveBattler] = HoennRemoteWaitSwitch;
++        return;
++    }
++    chosenMonId = GetMostSuitableMonToSwitchInto();
+ 
+     if (chosenMonId == PARTY_SIZE) // just switch to the next mon
+     {

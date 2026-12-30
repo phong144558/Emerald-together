@@ -1,0 +1,73 @@
+--- a/src/overworld.c	2026-12-30 21:19:28.513559393 +0000
++++ b/src/overworld.c	2026-12-30 21:40:51.411333441 +0000
+@@ -51,6 +51,7 @@
+ #include "sound.h"
+ #include "start_menu.h"
+ #include "task.h"
++#include "text.h"
+ #include "tileset_anims.h"
+ #include "time_events.h"
+ #include "trainer_hill.h"
+@@ -66,6 +67,16 @@
+ #include "constants/songs.h"
+ #include "constants/trainer_hill.h"
+ #include "constants/weather.h"
++#include "hoenn_netplay.h"
++#include "constants/flags.h"
++#include "constants/map_groups.h"
++#include "constants/maps.h"
++#include "constants/pokemon.h"
++#include "constants/species.h"
++#include "item.h"
++#include "string_util.h"
++#include "pokemon.h"
++#include "constants/items.h"
+ 
+ struct CableClubPlayer
+ {
+@@ -1529,6 +1540,45 @@
+     return TRUE;
+ }
+ 
++void HoennNetplay_BootTestField(s16 x, s16 y)
++{
++    static const u8 sNameMay[] = { CHAR_M, CHAR_A, CHAR_Y, EOS };
++    static const u8 sNameBrendan[] = { CHAR_B, CHAR_R, CHAR_E, CHAR_N, CHAR_D, CHAR_A, CHAR_N, EOS };
++
++    FieldClearVBlankHBlankCallbacks();
++    StopMapMusic();
++    ResetSafariZoneFlag_();
++    NewGameInitData();
++    ResetInitialPlayerAvatarState();
++    PlayTimeCounter_Start();
++    ScriptContext_Init();
++    UnlockPlayerFieldControls();
++    if (gHoennMailbox.testArg)
++    {
++        gSaveBlock2Ptr->playerGender = FEMALE;
++        StringCopy(gSaveBlock2Ptr->playerName, sNameMay);
++        CreateMon(&gPlayerParty[0], SPECIES_TORCHIC, 12, 0, TRUE, 0x44444444, OT_ID_PLAYER_ID, 0);
++    }
++    else
++    {
++        gSaveBlock2Ptr->playerGender = MALE;
++        StringCopy(gSaveBlock2Ptr->playerName, sNameBrendan);
++        CreateMon(&gPlayerParty[0], SPECIES_TREECKO, 12, 0, TRUE, 0x33333333, OT_ID_PLAYER_ID, 0);
++    }
++    gPlayerPartyCount = 1;
++    FlagSet(FLAG_SYS_POKEMON_GET);
++    AddBagItem(ITEM_POKE_BALL, 5);
++    SetWarpDestination(MAP_GROUP(MAP_ROUTE101), MAP_NUM(MAP_ROUTE101), WARP_ID_NONE, x, y);
++    WarpIntoMap();
++    gFieldCallback = NULL;
++    gFieldCallback2 = NULL;
++    gMain.state = 0;
++    DoMapLoadLoop(&gMain.state);
++    SetFieldVBlankCallback();
++    SetMainCallback1(CB1_Overworld);
++    SetMainCallback2(CB2_Overworld);
++}
++
+ void CB2_NewGame(void)
+ {
+     FieldClearVBlankHBlankCallbacks();

@@ -1,0 +1,26 @@
+--- a/src/battle_script_commands.c	2026-12-30 21:19:28.465558322 +0000
++++ b/src/battle_script_commands.c	2026-12-30 21:25:57.396634517 +0000
+@@ -13,6 +13,7 @@
+ #include "text.h"
+ #include "sound.h"
+ #include "pokedex.h"
++#include "hoenn_netplay.h"
+ #include "recorded_battle.h"
+ #include "window.h"
+ #include "reshow_battle_screen.h"
+@@ -10054,6 +10055,15 @@
+ 
+ static void Cmd_givecaughtmon(void)
+ {
++    if (HoennNetplay_IsCoopBattle() && !HoennNetplay_LocalBattlerThrew())
++    {
++        gBattlescriptCurrInstr++;
++        return;
++    }
++
++    if (HoennNetplay_IsCoopBattle())
++        HoennNetplay_NoteCaughtMon(&gEnemyParty[gBattlerPartyIndexes[BATTLE_OPPOSITE(gBattlerAttacker)]]);
++
+     if (GiveMonToPlayer(&gEnemyParty[gBattlerPartyIndexes[BATTLE_OPPOSITE(gBattlerAttacker)]]) != MON_GIVEN_TO_PARTY)
+     {
+         if (!ShouldShowBoxWasFullMessage())

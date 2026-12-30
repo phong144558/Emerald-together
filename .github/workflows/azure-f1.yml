@@ -16,7 +16,8 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm prune --omit=dev
-      - run: zip -r deploy.zip package.json package-lock.json server dist
+      - run: npm run check:same-origin
+      - run: zip -r deploy.zip package.json package-lock.json server dist node_modules
       - uses: azure/login@v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}

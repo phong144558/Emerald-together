@@ -1,9 +1,30 @@
 import type { PresenceSnapshot } from "../emerald/ramReader";
+import { base64ToBytes, bytesToBase64, CHOICE_BYTES, PARTY_BYTES, WILD_BYTES, type PeerMailbox } from "../emerald/mailbox";
 
 export interface PeerInfo {
   id: string;
   name: string;
   host: boolean;
+}
+
+export interface MailboxMessage {
+  mapGroup: number;
+  mapNum: number;
+  x: number;
+  y: number;
+  facing: number;
+  gender: number;
+  inBattle: boolean;
+  inOverworld: boolean;
+  partyCount: number;
+  nameBytes: Uint8Array;
+  party: Uint8Array | null;
+  phase: number;
+  role: number;
+  seed: number;
+  turn: number;
+  wild: Uint8Array | null;
+  choice: Uint8Array | null;
 }
 
 export interface NetHandlers {
@@ -12,6 +33,7 @@ export interface NetHandlers {
   onPeer(peer: PeerInfo): void;
   onBye(id: string): void;
   onPresence(id: string, presence: PresenceSnapshot): void;
+  onMailbox(id: string, message: MailboxMessage): void;
   onError(message: string): void;
 }
 
@@ -36,6 +58,11 @@ export function loadSession(): Session | null {
 export function saveSession(session: Session | null): void {
   if (!session) sessionStorage.removeItem(SESSION_KEY);
   else sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+}
+
+export function socketUrl(): string {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  return `${proto}://${location.host}/ws`;
 }
 
 export class GameSocket {
@@ -87,10 +114,32 @@ export class GameSocket {
     });
   }
 
+  sendMailbox(message: MailboxMessage): boolean {
+    return this.send({
+      t: "m",
+      g: message.mapGroup,
+      n: message.mapNum,
+      x: message.x,
+      y: message.y,
+      f: message.facing,
+      gd: message.gender,
+      ib: message.inBattle ? 1 : 0,
+      ow: message.inOverworld ? 1 : 0,
+      pc: message.partyCount,
+      nm: bytesToBase64(message.nameBytes),
+      party: message.party ? bytesToBase64(message.party) : "",
+      ph: message.phase,
+      role: message.role,
+      seed: message.seed >>> 0,
+      turn: message.turn,
+      wild: message.wild ? bytesToBase64(message.wild) : "",
+      ch: message.choice ? bytesToBase64(message.choice) : "",
+    });
+  }
+
   private open(): void {
     if (!this.session) return;
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}/ws`);
+    const ws = new WebSocket(socketUrl());
     this.ws = ws;
     this.handlers.onStatus(this.retry ? "Reconnecting…" : "Connecting…");
     ws.addEventListener("open", () => {
@@ -145,6 +194,29 @@ export class GameSocket {
       this.handlers.onBye(String(msg.id));
       return;
     }
+    if (msg.t === "m") {
+      const nameBytes = base64ToBytes(String(msg.nm || ""), 8) ?? new Uint8Array(8);
+      this.handlers.onMailbox(String(msg.id), {
+        mapGroup: Number(msg.g) || 0,
+        mapNum: Number(msg.n) || 0,
+        x: Number(msg.x) || 0,
+        y: Number(msg.y) || 0,
+        facing: Number(msg.f) || 0,
+        gender: Number(msg.gd) || 0,
+        inBattle: Number(msg.ib) === 1,
+        inOverworld: Number(msg.ow) === 1,
+        partyCount: Number(msg.pc) || 0,
+        nameBytes,
+        party: msg.party ? base64ToBytes(String(msg.party), PARTY_BYTES) : null,
+        phase: Number(msg.ph) || 0,
+        role: Number(msg.role) || 0,
+        seed: Number(msg.seed) >>> 0,
+        turn: Number(msg.turn) || 0,
+        wild: msg.wild ? base64ToBytes(String(msg.wild), WILD_BYTES) : null,
+        choice: msg.ch ? base64ToBytes(String(msg.ch), CHOICE_BYTES) : null,
+      });
+      return;
+    }
     if (msg.t === "p") {
       this.handlers.onPresence(String(msg.id), {
         inOverworld: Number(msg.ow) === 1,
@@ -183,4 +255,8 @@ export class GameSocket {
     this.ws.send(JSON.stringify(payload));
     return true;
   }
+}
+
+export function peerFromMailbox(id: string, message: MailboxMessage): PeerMailbox {
+  return { id, ...message };
 }

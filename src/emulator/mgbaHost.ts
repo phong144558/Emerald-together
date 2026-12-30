@@ -1,5 +1,6 @@
 import { MgbaCore, instantiateMgbaWasm } from "@nostplay/mgba-core";
-import { SavestateMemory } from "../emerald/memory";
+import { EWRAM_BASE, MGBA_EWRAM_OFFSET, SavestateMemory } from "../emerald/memory";
+import { MAILBOX_ADDR, MAILBOX_SIZE } from "../emerald/mailbox";
 
 export class MgbaHost {
   readonly memory = new SavestateMemory();
@@ -46,6 +47,39 @@ export class MgbaHost {
     if (!this.core || !this.running) return false;
     try {
       return this.memory.loadState(this.core.saveState());
+    } catch {
+      return false;
+    }
+  }
+
+  /** Read the mailbox from a fresh savestate. */
+  readMailbox(): Uint8Array | null {
+    if (!this.core || !this.running) return null;
+    try {
+      const state = this.core.saveState();
+      this.memory.loadState(state);
+      const start = MGBA_EWRAM_OFFSET + (MAILBOX_ADDR - EWRAM_BASE);
+      return state.slice(start, start + MAILBOX_SIZE);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Write mailbox bytes by patching the current savestate and restoring it.
+   * The packaged mGBA core has no bus-write export; restore is the write path.
+   * Only the mailbox window is changed. The game reads those bytes on the next frame.
+   */
+  writeMailbox(mutator: (block: Uint8Array) => void): boolean {
+    if (!this.core || !this.running) return false;
+    try {
+      const state = this.core.saveState();
+      const start = MGBA_EWRAM_OFFSET + (MAILBOX_ADDR - EWRAM_BASE);
+      const block = state.slice(start, start + MAILBOX_SIZE);
+      mutator(block);
+      state.set(block, start);
+      this.core.loadState(state);
+      return true;
     } catch {
       return false;
     }

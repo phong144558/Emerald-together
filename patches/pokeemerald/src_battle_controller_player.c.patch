@@ -1,0 +1,33 @@
+--- a/src/battle_controller_player.c	2026-12-30 21:19:28.461558233 +0000
++++ b/src/battle_controller_player.c	2026-12-30 21:25:53.292672409 +0000
+@@ -35,6 +35,7 @@
+ #include "constants/songs.h"
+ #include "constants/trainers.h"
+ #include "constants/rgb.h"
++#include "hoenn_netplay.h"
+ 
+ static void PlayerHandleGetMonData(void);
+ static void PlayerHandleSetMonData(void);
+@@ -197,8 +198,11 @@
+     gPlayerDpadHoldFrames = 0;
+ }
+ 
++static EWRAM_DATA u8 sHoennLastPlayerCmd = 0;
++
+ static void PlayerBufferExecCompleted(void)
+ {
++    HoennNetplay_CaptureLocalChoice(gActiveBattler, sHoennLastPlayerCmd);
+     gBattlerControllerFuncs[gActiveBattler] = PlayerBufferRunCommand;
+     if (gBattleTypeFlags & BATTLE_TYPE_LINK)
+     {
+@@ -218,7 +222,10 @@
+     if (gBattleControllerExecFlags & gBitTable[gActiveBattler])
+     {
+         if (gBattleBufferA[gActiveBattler][0] < ARRAY_COUNT(sPlayerBufferCommands))
++        {
++            sHoennLastPlayerCmd = gBattleBufferA[gActiveBattler][0];
+             sPlayerBufferCommands[gBattleBufferA[gActiveBattler][0]]();
++        }
+         else
+             PlayerBufferExecCompleted();
+     }

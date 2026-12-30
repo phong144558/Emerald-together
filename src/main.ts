@@ -1,13 +1,25 @@
 import { MgbaHost } from "./emulator/mgbaHost";
 import { presenceKey, readPresence, type PresenceSnapshot } from "./emerald/ramReader";
+import { applyBps, RETAIL_EMERALD_SHA1, sha1Hex } from "./emerald/bps";
+import {
+  armMailbox,
+  pickPartner,
+  readMailbox,
+  writePartner,
+  writeRemotes,
+  type MailboxSnapshot,
+  type PeerMailbox,
+} from "./emerald/mailbox";
 import { InputState } from "./input";
 import { MockEmerald } from "./mock/mockEmerald";
-import { GameSocket, loadSession, type PeerInfo } from "./net/socket";
+import { GameSocket, loadSession, peerFromMailbox, type MailboxMessage, type PeerInfo } from "./net/socket";
 import { PresenceOverlay, renderPlayerList, type RemotePlayer } from "./overlay";
 import { inspectGbaRom, sha256Hex } from "./rom";
 import { downloadBytes, idbGet, idbSet } from "./storage/idb";
 
-const mockMode = new URLSearchParams(location.search).has("mock");
+const params = new URLSearchParams(location.search);
+const mockMode = params.has("mock");
+const debugOverlay = params.get("debugOverlay") === "1";
 const SCALE = 3;
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
@@ -23,7 +35,7 @@ app.innerHTML = `
     <section class="stage">
       <div class="screen-wrap">
         <canvas id="game" width="240" height="160"></canvas>
-        <canvas id="overlay" width="${240 * SCALE}" height="${160 * SCALE}"></canvas>
+        <canvas id="overlay" width="${240 * SCALE}" height="${160 * SCALE}" hidden></canvas>
       </div>
       <div class="touch" id="touch">
         <button data-bit="64">▲</button>
@@ -60,7 +72,7 @@ app.innerHTML = `
       <section>
         <h2>Controls</h2>
         <p class="muted">Arrows or WASD move. Z is A, X is B, Enter is Start, Shift is Select, A/S are L/R. A gamepad works too.</p>
-        <p class="muted">Native in-game sprites are not used in this phase. Other players are drawn on the overlay when they share your map.</p>
+        <p class="muted">Other players are drawn by the patched game as real characters. This page only copies mailbox bytes over the room WebSocket.</p>
       </section>
     </aside>
   </main>
@@ -76,18 +88,22 @@ overlayCanvas.style.width = `${240 * SCALE}px`;
 overlayCanvas.style.height = `${160 * SCALE}px`;
 gameCanvas.style.width = `${240 * SCALE}px`;
 gameCanvas.style.height = `${160 * SCALE}px`;
+if (debugOverlay || mockMode) overlayCanvas.hidden = false;
 
 const input = new InputState();
 input.attach();
 const overlay = new PresenceOverlay(overlayCanvas);
 const remotes = new Map<string, RemotePlayer>();
+const peerMail = new Map<string, PeerMailbox>();
 let localPresence: PresenceSnapshot | null = null;
+let localMail: MailboxSnapshot | null = null;
 let lastSentKey = "";
 let lastSendAt = 0;
 let lastPresenceSentAt = 0;
 let host: MgbaHost | null = null;
 let mock: MockEmerald | null = null;
 let romHash = "";
+let partnerGone = false;
 
 function setStatus(text: string): void {
   statusEl.textContent = text;
@@ -99,6 +115,8 @@ const net = new GameSocket({
     roomStatus.textContent = `Room ${info.room}${info.host ? " · you are host" : ""}`;
     (document.querySelector("#room") as HTMLInputElement).value = info.room;
     remotes.clear();
+    peerMail.clear();
+    partnerGone = false;
     for (const peer of info.peers) {
       if (peer.id !== info.id) remotes.set(peer.id, blankRemote(peer));
     }
@@ -107,11 +125,23 @@ const net = new GameSocket({
     if (peer.id === net.selfId) return;
     if (!remotes.has(peer.id)) remotes.set(peer.id, blankRemote(peer));
   },
-  onBye: (id) => { remotes.delete(id); },
+  onBye: (id) => {
+    remotes.delete(id);
+    peerMail.delete(id);
+    partnerGone = true;
+  },
   onPresence: (id, presence) => {
     const remote = remotes.get(id) ?? blankRemote({ id, name: presence.name, host: false });
     remote.presence = presence;
     remote.name = presence.name || remote.name;
+    remotes.set(id, remote);
+  },
+  onMailbox: (id, message) => {
+    if (id === net.selfId) return;
+    peerMail.set(id, peerFromMailbox(id, message));
+    partnerGone = false;
+    const remote = remotes.get(id) ?? blankRemote({ id, name: "Player", host: false });
+    remote.presence = presenceFromMailbox(message);
     remotes.set(id, remote);
   },
   onError: (message) => {
@@ -122,6 +152,28 @@ const net = new GameSocket({
 
 function blankRemote(peer: PeerInfo): RemotePlayer {
   return { id: peer.id, name: peer.name, presence: null, displayX: 0, displayY: 0 };
+}
+
+function presenceFromMailbox(message: MailboxMessage): PresenceSnapshot {
+  return {
+    inOverworld: message.inOverworld,
+    mapGroup: message.mapGroup,
+    mapNum: message.mapNum,
+    x: message.x,
+    y: message.y,
+    pixelX: message.x * 16,
+    pixelY: message.y * 16,
+    facing: message.facing,
+    movement: 0,
+    name: "",
+    gender: message.gender,
+    partySpecies: 0,
+    partyCount: message.partyCount,
+    cameraPixelX: 0,
+    cameraPixelY: 0,
+    fieldCameraX: 0,
+    fieldCameraY: 0,
+  };
 }
 
 async function bootEmulator(): Promise<void> {
@@ -145,10 +197,27 @@ async function bootEmulator(): Promise<void> {
   else setStatus("Choose your Pokemon Emerald ROM.");
 }
 
+async function patchIfRetail(bytes: Uint8Array): Promise<Uint8Array> {
+  const sha1 = await sha1Hex(bytes);
+  if (sha1 !== RETAIL_EMERALD_SHA1) return bytes;
+  setStatus("Applying the co-op patch to your ROM in this browser…");
+  const response = await fetch("/patches/emerald-coop.bps");
+  if (!response.ok) throw new Error("The co-op patch is missing from this app.");
+  const patch = new Uint8Array(await response.arrayBuffer());
+  return applyBps(bytes, patch);
+}
+
 async function startRom(bytes: Uint8Array, fromCache: boolean): Promise<void> {
   const check = inspectGbaRom(bytes);
   if (!check.ok) {
     romStatus.textContent = check.reason || "Not an Emerald ROM.";
+    return;
+  }
+  let playBytes = bytes;
+  try {
+    playBytes = await patchIfRetail(bytes);
+  } catch (err) {
+    romStatus.textContent = err instanceof Error ? err.message : "Could not apply the co-op patch.";
     return;
   }
   romHash = await sha256Hex(bytes);
@@ -158,8 +227,9 @@ async function startRom(bytes: Uint8Array, fromCache: boolean): Promise<void> {
     host = new MgbaHost(gameCanvas);
     await host.boot();
   }
-  host.loadRom(bytes, save);
-  romStatus.textContent = `${check.title || "POKEMON EMER"} · ${check.gameCode}${fromCache ? " · restored from this browser" : " · cached locally"}`;
+  host.loadRom(playBytes, save);
+  const patched = playBytes !== bytes;
+  romStatus.textContent = `${check.title || "POKEMON EMER"} · ${check.gameCode}${fromCache ? " · restored from this browser" : " · cached locally"}${patched ? " · co-op patch applied" : ""}`;
   setStatus("Emulator running. ROM bytes stay in this browser.");
 }
 
@@ -230,10 +300,38 @@ document.querySelector("#touch")!.addEventListener("pointerup", (event) => {
   input.setButton(Number(button.dataset.bit), false);
 });
 
-function currentMemory() {
-  if (mock) return mock;
-  if (host?.snapshotMemory()) return host.memory;
-  return null;
+function syncMailbox(): void {
+  if (!host?.running) return;
+  const peers = [...peerMail.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const partner = pickPartner(localMail, peers);
+  host.writeMailbox((block) => {
+    armMailbox(block);
+    writeRemotes(block, peers.slice(0, 3));
+    writePartner(block, partner, localMail?.role ?? 0, partnerGone && Boolean(localMail?.inBattle));
+  });
+  const block = host.readMailbox();
+  localMail = block ? readMailbox(block) : null;
+  if (localMail?.gameReady) {
+    localPresence = {
+      inOverworld: localMail.inOverworld,
+      mapGroup: localMail.mapGroup,
+      mapNum: localMail.mapNum,
+      x: localMail.x,
+      y: localMail.y,
+      pixelX: localMail.x * 16,
+      pixelY: localMail.y * 16,
+      facing: localMail.facing,
+      movement: 0,
+      name: localMail.name,
+      gender: localMail.gender,
+      partySpecies: 0,
+      partyCount: localMail.partyCount,
+      cameraPixelX: 0,
+      cameraPixelY: 0,
+      fieldCameraX: 0,
+      fieldCameraY: 0,
+    };
+  }
 }
 
 let lastFrame = performance.now();
@@ -246,25 +344,62 @@ function loop(now: number): void {
   const mask = input.mask;
   while (accumulator >= 1000 / 60) {
     if (mock) mock.step(mask);
-    else host?.frame(mask);
+    else {
+      syncMailbox();
+      host?.frame(mask);
+    }
     accumulator -= 1000 / 60;
   }
-  const mem = mock ?? (host?.running ? host.memory : null);
-  if (host?.running && now - lastSendAt > 50) host.snapshotMemory();
-  const snap = mem ? readPresence(mem) : null;
-  if (snap) localPresence = snap;
+
+  if (mock) {
+    const snap = readPresence(mock);
+    if (snap) localPresence = snap;
+  } else if (host?.running && debugOverlay) {
+    host.snapshotMemory();
+    const snap = readPresence(host.memory);
+    if (snap) localPresence = snap;
+  }
+
   const due = now - lastSendAt >= 66;
-  if (snap && due) {
-    const key = presenceKey(snap);
+  if (localMail?.gameReady && due && net.connected) {
+    const key = `${localMail.mapGroup}:${localMail.mapNum}:${localMail.x}:${localMail.y}:${localMail.facing}:${localMail.phase}:${localMail.turn}:${localMail.choice[0]}:${localMail.choice[1]}:${localMail.choice[2]}`;
+    if (key !== lastSentKey || now - lastPresenceSentAt > 500) {
+      if (net.sendMailbox({
+        mapGroup: localMail.mapGroup,
+        mapNum: localMail.mapNum,
+        x: localMail.x,
+        y: localMail.y,
+        facing: localMail.facing,
+        gender: localMail.gender,
+        inBattle: localMail.inBattle,
+        inOverworld: localMail.inOverworld,
+        partyCount: localMail.partyCount,
+        nameBytes: localMail.nameBytes,
+        party: localMail.party,
+        phase: localMail.phase,
+        role: localMail.role,
+        seed: localMail.seed,
+        turn: localMail.turn,
+        wild: localMail.role === 1 ? localMail.wild : null,
+        choice: localMail.choice,
+      })) {
+        lastSentKey = key;
+        lastPresenceSentAt = now;
+      }
+    }
+    lastSendAt = now;
+  } else if (mock && localPresence && due) {
+    const key = presenceKey(localPresence);
     if ((key !== lastSentKey || now - lastPresenceSentAt > 1000) && net.connected) {
-      if (net.sendPresence(snap)) {
+      if (net.sendPresence(localPresence)) {
         lastSentKey = key;
         lastPresenceSentAt = now;
       }
     }
     lastSendAt = now;
   }
-  overlay.draw(localPresence, [...remotes.values()], SCALE);
+
+  if (debugOverlay || mockMode) overlay.draw(localPresence, [...remotes.values()], SCALE);
   renderPlayerList(playersEl, localPresence, [...remotes.values()]);
   requestAnimationFrame(loop);
 }
