@@ -1,0 +1,26 @@
+{
+  "name": "emerald-together",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Private-group browser co-presence for Pokemon Emerald. Players load their own ROM locally.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node scripts/copy-wasm.mjs && vite",
+    "build": "node scripts/copy-wasm.mjs && vite build && node scripts/copy-wasm.mjs --dist",
+    "start": "node server/index.mjs",
+    "test": "node --test test/*.test.mjs",
+    "check:no-rom": "node scripts/check-no-rom.mjs"
+  },
+  "dependencies": {
+    "@nostplay/mgba-core": "1.0.3",
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6"
+  }
+}

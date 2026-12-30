@@ -1,0 +1,101 @@
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import express from "express";
+import { WebSocketServer } from "ws";
+import { RoomHub, MAX_CONNECTIONS } from "./rooms.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(__dirname, "..");
+const dist = path.join(root, "dist");
+const port = Number(process.env.PORT || 8080);
+const host = process.env.HOST || "0.0.0.0";
+
+const app = express();
+app.disable("x-powered-by");
+
+app.use((req, res, next) => {
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+  res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  next();
+});
+
+app.get("/api/health", (_req, res) => {
+  res.json({
+    ok: true,
+    connections: hub.connectionCount(),
+    maxConnections: MAX_CONNECTIONS,
+  });
+});
+
+app.use(express.static(dist, {
+  index: "index.html",
+  setHeaders(res) {
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+  },
+}));
+
+app.get("*", (req, res, next) => {
+  if (req.path.startsWith("/api") || req.path.startsWith("/ws")) return next();
+  res.sendFile(path.join(dist, "index.html"), (err) => {
+    if (err) next(err);
+  });
+});
+
+const server = http.createServer(app);
+const hub = new RoomHub();
+
+const wss = new WebSocketServer({
+  noServer: true,
+  perMessageDeflate: false,
+  maxPayload: 2048,
+});
+
+server.on("upgrade", (req, socket, head) => {
+  const url = new URL(req.url || "/", "http://localhost");
+  if (url.pathname !== "/ws") {
+    socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  if (hub.connectionCount() >= MAX_CONNECTIONS) {
+    const body = "This server allows 4 WebSocket connections. All seats are taken.";
+    socket.write(
+      "HTTP/1.1 503 Service Unavailable\r\n" +
+        "Connection: close\r\n" +
+        "Content-Type: text/plain; charset=utf-8\r\n" +
+        `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n` +
+        body,
+    );
+    socket.destroy();
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    wss.emit("connection", ws, req);
+  });
+});
+
+wss.on("connection", (ws) => {
+  hub.accept(ws);
+});
+
+const heartbeat = setInterval(() => {
+  hub.heartbeat();
+}, 25000);
+heartbeat.unref();
+
+server.listen(port, host, () => {
+  console.log(`Emerald Together listening on http://${host}:${port}`);
+});
+
+function shutdown() {
+  clearInterval(heartbeat);
+  hub.closeAll();
+  server.close(() => process.exit(0));
+}
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
