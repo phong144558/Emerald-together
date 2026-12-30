@@ -7,6 +7,7 @@ import {
   readMailbox,
   writePartner,
   writeRemotes,
+  writeSettings,
   type MailboxSnapshot,
   type PeerMailbox,
 } from "./emerald/mailbox";
@@ -59,6 +60,8 @@ app.innerHTML = `
         <label>Display name<input id="playerName" maxlength="16" value="Player" /></label>
         <label>Passphrase<input id="pass" type="password" maxlength="64" /></label>
         <label>Room code<input id="room" maxlength="8" placeholder="Leave blank to create" /></label>
+        <label class="check"><input id="bossExtra" type="checkbox" /> Bosses get one extra Pokemon in co-op</label>
+        <p class="muted">Off is the vanilla party. The room host chooses this when the room is created.</p>
         <div class="row">
           <button id="createRoom" type="button">Create room</button>
           <button id="joinRoom" type="button">Join room</button>
@@ -104,6 +107,7 @@ let host: MgbaHost | null = null;
 let mock: MockEmerald | null = null;
 let romHash = "";
 let partnerGone = false;
+let roomBossExtra = false;
 
 function setStatus(text: string): void {
   statusEl.textContent = text;
@@ -112,7 +116,10 @@ function setStatus(text: string): void {
 const net = new GameSocket({
   onStatus: (text) => { roomStatus.textContent = text; },
   onJoined: (info) => {
-    roomStatus.textContent = `Room ${info.room}${info.host ? " · you are host" : ""}`;
+    roomBossExtra = info.bossExtra;
+    (document.querySelector("#bossExtra") as HTMLInputElement).checked = info.bossExtra;
+    (document.querySelector("#bossExtra") as HTMLInputElement).disabled = true;
+    roomStatus.textContent = `Room ${info.room}${info.host ? " · you are host" : ""}${info.bossExtra ? " · boss extra Pokemon" : ""}`;
     (document.querySelector("#room") as HTMLInputElement).value = info.room;
     remotes.clear();
     peerMail.clear();
@@ -268,7 +275,8 @@ function sessionFromForm(create: boolean) {
   const name = (document.querySelector("#playerName") as HTMLInputElement).value.trim() || "Player";
   const pass = (document.querySelector("#pass") as HTMLInputElement).value;
   const room = (document.querySelector("#room") as HTMLInputElement).value.trim().toUpperCase();
-  return { name, pass, room, create };
+  const bossExtra = (document.querySelector("#bossExtra") as HTMLInputElement).checked;
+  return { name, pass, room, create, bossExtra };
 }
 
 document.querySelector("#createRoom")!.addEventListener("click", () => {
@@ -306,6 +314,7 @@ function syncMailbox(): void {
   const partner = pickPartner(localMail, peers);
   host.writeMailbox((block) => {
     armMailbox(block);
+    writeSettings(block, roomBossExtra);
     writeRemotes(block, peers.slice(0, 3));
     writePartner(block, partner, localMail?.role ?? 0, partnerGone && Boolean(localMail?.inBattle));
   });
@@ -362,7 +371,7 @@ function loop(now: number): void {
 
   const due = now - lastSendAt >= 66;
   if (localMail?.gameReady && due && net.connected) {
-    const key = `${localMail.mapGroup}:${localMail.mapNum}:${localMail.x}:${localMail.y}:${localMail.facing}:${localMail.phase}:${localMail.turn}:${localMail.choice[0]}:${localMail.choice[1]}:${localMail.choice[2]}`;
+    const key = `${localMail.mapGroup}:${localMail.mapNum}:${localMail.x}:${localMail.y}:${localMail.facing}:${localMail.phase}:${localMail.role}:${localMail.turn}:${localMail.busy ? 1 : 0}:${localMail.battleKind}:${localMail.trainerId}:${localMail.choice[0]}:${localMail.choice[1]}:${localMail.choice[2]}`;
     if (key !== lastSentKey || now - lastPresenceSentAt > 500) {
       if (net.sendMailbox({
         mapGroup: localMail.mapGroup,
@@ -382,6 +391,9 @@ function loop(now: number): void {
         turn: localMail.turn,
         wild: localMail.role === 1 ? localMail.wild : null,
         choice: localMail.choice,
+        busy: localMail.busy,
+        battleKind: localMail.battleKind,
+        trainerId: localMail.trainerId,
       })) {
         lastSentKey = key;
         lastPresenceSentAt = now;

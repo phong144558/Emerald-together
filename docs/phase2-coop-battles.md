@@ -1,5 +1,7 @@
 # Phase 2: in-game co-op
 
+Phase 3 replaces the nearby wild-battle rule with same-map wild and trainer co-op. See [phase3-coop-battles.md](phase3-coop-battles.md).
+
 Phase 2 moves presence and wild co-op battles into the patched Pokemon Emerald ROM. The browser does not draw other players, battle menus, or battle state on top of the emulator.
 
 ## What the player sees

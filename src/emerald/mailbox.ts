@@ -2,8 +2,9 @@
 
 export const MAILBOX_ADDR = 0x0203f000;
 export const MAILBOX_MAGIC = 0x484f454e;
-export const MAILBOX_VERSION = 1;
-export const MAILBOX_SIZE = 0x600;
+export const MAILBOX_VERSION = 2;
+export const MAILBOX_SIZE = 0x610;
+export const SETTING_BOSS_EXTRA = 1;
 export const REMOTE_COUNT = 3;
 export const REMOTE_STRIDE = 18;
 export const PARTY_BYTES = 600;
@@ -39,6 +40,11 @@ export const OFF = {
   peerParty: 0x380,
   localChoice: 0x5d8,
   remoteChoice: 0x5e0,
+  localBusy: 0x5ff,
+  battleKind: 0x600,
+  trainerId: 0x602,
+  settings: 0x604,
+  peerBusy: 0x605,
 } as const;
 
 export interface MailboxSnapshot {
@@ -61,6 +67,9 @@ export interface MailboxSnapshot {
   turn: number;
   wild: Uint8Array;
   choice: Uint8Array;
+  busy: boolean;
+  battleKind: number;
+  trainerId: number;
 }
 
 export interface PeerMailbox {
@@ -82,6 +91,9 @@ export interface PeerMailbox {
   turn: number;
   wild: Uint8Array | null;
   choice: Uint8Array | null;
+  busy: boolean;
+  battleKind: number;
+  trainerId: number;
 }
 
 function u16(bytes: Uint8Array, offset: number): number {
@@ -154,6 +166,9 @@ export function readMailbox(block: Uint8Array): MailboxSnapshot | null {
     turn: u16(block, OFF.turn),
     wild: block.slice(OFF.wild, OFF.wild + WILD_BYTES),
     choice: block.slice(OFF.localChoice, OFF.localChoice + CHOICE_BYTES),
+    busy: block[OFF.localBusy] === 1,
+    battleKind: block[OFF.battleKind],
+    trainerId: u16(block, OFF.trainerId),
   };
 }
 
@@ -184,20 +199,29 @@ export function writeRemotes(block: Uint8Array, peers: PeerMailbox[]): void {
   }
 }
 
+export function writeSettings(block: Uint8Array, bossExtra: boolean): void {
+  block[OFF.settings] = bossExtra ? SETTING_BOSS_EXTRA : 0;
+}
+
 export function writePartner(block: Uint8Array, partner: PeerMailbox | null, localRole: number, disconnected: boolean): void {
   block[OFF.disconnect] = disconnected ? 1 : 0;
   if (!partner) {
     block[OFF.peerPhase] = 0;
     block[OFF.peerPartyCount] = 0;
+    block[OFF.peerBusy] = 0;
     return;
   }
   block[OFF.peerPhase] = partner.phase & 0xff;
   block[OFF.peerPartyCount] = partner.partyCount & 0xff;
+  block[OFF.peerBusy] = partner.busy ? 1 : 0;
   if (partner.party) block.set(partner.party.subarray(0, PARTY_BYTES), OFF.peerParty);
   if (partner.choice) block.set(partner.choice.subarray(0, CHOICE_BYTES), OFF.remoteChoice);
-  // The guest copies the host's seed and wild Pokemon. The host keeps the values its own game wrote.
+  // The player who started the fight is battle role 1. The partner copies that
+  // player's seed, battle kind, trainer id, and wild Pokemon.
   if (localRole !== 1 && partner.role === 1 && partner.phase >= 1) {
     writeU32(block, OFF.seed, partner.seed >>> 0);
+    block[OFF.battleKind] = partner.battleKind & 0xff;
+    writeU16(block, OFF.trainerId, partner.trainerId & 0xffff);
     if (partner.wild) block.set(partner.wild.subarray(0, WILD_BYTES), OFF.wild);
   }
 }

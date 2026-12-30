@@ -55,6 +55,7 @@ test("relay joins a room, rejects a bad passphrase, and forwards presence", asyn
     const host = await open(port);
     host.send(JSON.stringify({ t: "join", create: true, room: "TEST01", pass: "friends", name: "Host" }));
     const joined = await waitFor(host, (msg) => msg.t === "joined");
+    assert.equal(joined.bossExtra, false);
     assert.equal(joined.room, "TEST01");
 
     const guest = await open(port);
@@ -63,7 +64,8 @@ test("relay joins a room, rejects a bad passphrase, and forwards presence", asyn
     assert.equal(denied.code, "pass");
 
     guest.send(JSON.stringify({ t: "join", create: false, room: "TEST01", pass: "friends", name: "Guest" }));
-    await waitFor(guest, (msg) => msg.t === "joined");
+    const guestJoined = await waitFor(guest, (msg) => msg.t === "joined");
+    assert.equal(guestJoined.bossExtra, false);
 
     const presenceWait = waitFor(guest, (msg) => msg.t === "p");
     host.send(JSON.stringify({
@@ -77,12 +79,17 @@ test("relay joins a room, rejects a bad passphrase, and forwards presence", asyn
     const mailboxWait = waitFor(guest, (msg) => msg.t === "m");
     host.send(JSON.stringify({
       t: "m", g: 0, n: 16, x: 8, y: 15, f: 1, gd: 0, ib: 0, ow: 1, pc: 1,
-      nm: "QkVOREFO", party: "", ph: 0, role: 0, seed: 0, turn: 0, wild: "", ch: "",
+      nm: "QkVOREFO", party: "", ph: 1, role: 1, seed: 7, turn: 0, wild: "", ch: "",
+      busy: 1, kind: 1, tid: 265,
     }));
     const mailbox = await mailboxWait;
     assert.equal(mailbox.x, 8);
     assert.equal(mailbox.n, 16);
     assert.equal(mailbox.id, joined.id);
+    assert.equal(mailbox.busy, 1);
+    assert.equal(mailbox.kind, 1);
+    assert.equal(mailbox.tid, 265);
+    assert.equal(mailbox.role, 1);
 
     host.close();
     guest.close();

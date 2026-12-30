@@ -2,7 +2,7 @@
 
 Private-group browser app for playing **Pokemon Emerald (US, game code BPEE)** with a few friends. Each player loads their own `.gba` file. The ROM and save stay in that browser's IndexedDB. The server never receives ROM bytes.
 
-Phase 2 is in-game co-op. After the ROM patch, other players appear as real Emerald characters, and two nearby players can fight a wild encounter together in the game's own double-battle screen. See [docs/phase2-coop-battles.md](docs/phase2-coop-battles.md).
+Phase 3 is in-game co-op. After the ROM patch, other players appear as real Emerald characters. Two players on the same map can share a wild double battle or a trainer battle in the game's own battle screen. See [docs/phase3-coop-battles.md](docs/phase3-coop-battles.md).
 
 This repository does not contain a Pokemon ROM, a GBA BIOS, or Nintendo assets. Use a ROM you own.
 
@@ -26,7 +26,7 @@ Open [http://localhost:8080](http://localhost:8080).
 
 1. Choose your Emerald `.gba`. It is checked for game code `BPEE` and cached in IndexedDB, so a later visit reloads it. A clean retail ROM (SHA1 `f3ae088181bf583e55daf962a92bb46f4f1d07b7`) is patched in the browser with the bundled `.bps`. You can also apply that patch yourself before loading the file.
 2. Create a room with a passphrase, or join with the room code and the same passphrase.
-3. Walk around. Other players on the same map appear inside the game as overworld characters. Stand near a partner and enter a wild encounter to start a co-op double battle. Each player chooses moves for their own Pokemon on the game's battle screen.
+3. Walk around. Other players on the same map appear inside the game as overworld characters. If a partner is on the same map and not in a menu, dialogue, or another battle, a wild encounter or trainer battle pulls both players into one double battle. Each player chooses moves for their own Pokemon on the game's battle screen. The room host can leave boss parties vanilla, or turn on one extra boss Pokemon when creating the room.
 
 The old canvas overlay is not part of the normal screen. Add `?debugOverlay=1` only if you need that debug drawing.
 
@@ -172,10 +172,10 @@ Then run the workflow. It builds, checks same-origin output, prunes dev dependen
 - **F1 quotas.** Heavy emulator use is on each player's machine. The server only relays small presence packets. Even so, F1 can return 403 after the CPU or bandwidth quota is exhausted.
 - **Restarts.** Rooms disappear when the instance restarts. Clients retry. The previous host recreates the room with the same code and passphrase stored in that tab's session.
 - **Same map only.** A remote player is spawned only when map group and map number match. A friend on the next route is listed in the sidebar and is not placed on your map.
-- **Patched Emerald only.** In-game sprites and co-op battles need the phase 2 patch. A stock ROM still runs, but it will not show other players.
-- **Two-player wild co-op.** Nearby partners share a wild double battle. Trainer and boss co-op battles are not included.
+- **Patched Emerald only.** In-game sprites and co-op battles need the current patch. A stock ROM still runs, but it will not show other players.
+- **Same-map co-op.** A partner on the same map is pulled into a wild or trainer battle unless they are busy or disconnected. The pull does not depend on standing next to each other.
 - **Real-ROM verification.** The two-emulator check was run locally against a ROM built from the patch. The automated tests in this repository do not load a commercial ROM.
 
 ## Privacy
 
-The file picker reads the ROM in the page. The client stores the ROM and save in IndexedDB. WebSocket messages are room joins, pings, and mailbox packets (map, coordinates, facing, party bytes, battle phase, seed, and move choices). There is no ROM upload route.
+The file picker reads the ROM in the page. The client stores the ROM and save in IndexedDB. WebSocket messages are room joins, pings, and mailbox packets (map, coordinates, facing, party bytes, battle phase, battle kind, trainer id, busy flag, seed, and move choices). There is no ROM upload route.

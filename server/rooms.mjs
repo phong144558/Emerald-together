@@ -126,6 +126,7 @@ export class RoomHub {
         hostId: client.id,
         players: new Map(),
         touched: now(),
+        bossExtra: Boolean(msg.bossExtra),
       };
       this.rooms.set(code, room);
     }
@@ -158,6 +159,7 @@ export class RoomHub {
       room: room.code,
       host: room.hostId === client.id,
       peers,
+      bossExtra: Boolean(room.bossExtra),
     });
     this.broadcast(room, { t: "peer", id: client.id, name, host: room.hostId === client.id }, client.id);
     for (const peer of room.players.values()) {
@@ -283,5 +285,8 @@ function compactMailbox(msg) {
   out.party = safeText(msg.party, 900);
   out.wild = safeText(msg.wild, 320);
   out.ch = safeText(msg.ch, 24);
+  out.busy = Number(msg.busy) === 1 ? 1 : 0;
+  out.kind = Number.isFinite(Number(msg.kind)) ? Math.trunc(Number(msg.kind)) : 0;
+  out.tid = Number.isFinite(Number(msg.tid)) ? Math.trunc(Number(msg.tid)) : 0;
   return out;
 }

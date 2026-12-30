@@ -59,6 +59,8 @@ button, .file {
 .file { display: inline-flex; }
 .file input { display: none; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
+label.check { flex-direction: row; align-items: center; gap: 8px; }
+label.check input { width: auto; }
 .player { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); }
 .player.you strong { color: var(--accent); }
 .touch { display: none; margin-top: 12px; gap: 8px; justify-content: center; }

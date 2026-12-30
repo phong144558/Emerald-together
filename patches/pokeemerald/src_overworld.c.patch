@@ -1,5 +1,5 @@
 --- a/src/overworld.c	2026-12-30 21:19:28.513559393 +0000
-+++ b/src/overworld.c	2026-12-30 21:40:51.411333441 +0000
++++ b/src/overworld.c	2026-12-30 22:12:31.843336980 +0000
 @@ -51,6 +51,7 @@
  #include "sound.h"
  #include "start_menu.h"
@@ -25,7 +25,7 @@
  
  struct CableClubPlayer
  {
-@@ -1529,6 +1540,45 @@
+@@ -1529,6 +1540,50 @@
      return TRUE;
  }
  
@@ -42,7 +42,7 @@
 +    PlayTimeCounter_Start();
 +    ScriptContext_Init();
 +    UnlockPlayerFieldControls();
-+    if (gHoennMailbox.testArg)
++    if (gHoennMailbox.testArg & 1)
 +    {
 +        gSaveBlock2Ptr->playerGender = FEMALE;
 +        StringCopy(gSaveBlock2Ptr->playerName, sNameMay);
@@ -57,7 +57,12 @@
 +    gPlayerPartyCount = 1;
 +    FlagSet(FLAG_SYS_POKEMON_GET);
 +    AddBagItem(ITEM_POKE_BALL, 5);
-+    SetWarpDestination(MAP_GROUP(MAP_ROUTE101), MAP_NUM(MAP_ROUTE101), WARP_ID_NONE, x, y);
++    if ((gHoennMailbox.testArg >> 1) == 1)
++        SetWarpDestination(MAP_GROUP(MAP_ROUTE102), MAP_NUM(MAP_ROUTE102), WARP_ID_NONE, x, y);
++    else if ((gHoennMailbox.testArg >> 1) == 2)
++        SetWarpDestination(MAP_GROUP(MAP_RUSTBORO_CITY_GYM), MAP_NUM(MAP_RUSTBORO_CITY_GYM), WARP_ID_NONE, x, y);
++    else
++        SetWarpDestination(MAP_GROUP(MAP_ROUTE101), MAP_NUM(MAP_ROUTE101), WARP_ID_NONE, x, y);
 +    WarpIntoMap();
 +    gFieldCallback = NULL;
 +    gFieldCallback2 = NULL;

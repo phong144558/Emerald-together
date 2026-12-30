@@ -1,5 +1,5 @@
 --- a/src/battle_main.c	2026-12-30 21:19:28.465558322 +0000
-+++ b/src/battle_main.c	2026-12-30 21:26:22.432419095 +0000
++++ b/src/battle_main.c	2026-12-30 22:12:35.591253144 +0000
 @@ -56,10 +56,12 @@
  #include "constants/items.h"
  #include "constants/moves.h"
@@ -28,7 +28,30 @@
      {
          if (gBattleTypeFlags & BATTLE_TYPE_RECORDED)
          {
-@@ -3902,6 +3909,7 @@
+@@ -694,9 +701,12 @@
+ 
+     if (!(gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_RECORDED)))
+     {
++        if (HoennNetplay_IsCoopBattle())
++            gRngValue = gHoennMailbox.battleSeed;
+         CreateNPCTrainerParty(&gEnemyParty[0], gTrainerBattleOpponent_A, TRUE);
+         if (gBattleTypeFlags & BATTLE_TYPE_TWO_OPPONENTS)
+             CreateNPCTrainerParty(&gEnemyParty[PARTY_SIZE / 2], gTrainerBattleOpponent_B, FALSE);
++        HoennNetplay_OnBattleInit();
+         SetWildMonHeldItem();
+     }
+ 
+@@ -2084,7 +2094,8 @@
+ void VBlankCB_Battle(void)
+ {
+     // Change gRngSeed every vblank unless the battle could be recorded.
+-    if (!(gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_RECORDED)))
++    if (!(gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_RECORDED))
++     && !HoennNetplay_IsCoopBattle())
+         Random();
+ 
+     SetGpuReg(REG_OFFSET_BG0HOFS, gBattle_BG0_X);
+@@ -3902,6 +3913,7 @@
      SpecialStatusesClear();
      *(&gBattleStruct->absentBattlerFlags) = gAbsentBattlerFlags;
      BattlePutTextOnWindow(gText_EmptyString3, B_WIN_MSG);
@@ -36,7 +59,7 @@
      gBattleMainFunc = HandleTurnActionSelectionState;
      ResetSentPokesToOpponentValue();
  
-@@ -4009,6 +4017,7 @@
+@@ -4009,6 +4021,7 @@
  
      *(&gBattleStruct->absentBattlerFlags) = gAbsentBattlerFlags;
      BattlePutTextOnWindow(gText_EmptyString3, B_WIN_MSG);
@@ -44,7 +67,7 @@
      gBattleMainFunc = HandleTurnActionSelectionState;
      gRandomTurnNumber = Random();
  
-@@ -4538,6 +4547,7 @@
+@@ -4538,6 +4551,7 @@
      if (gBattleCommunication[ACTIONS_CONFIRMED_COUNT] == gBattlersCount)
      {
          RecordedBattle_CheckMovesetChanges(B_RECORD_MODE_RECORDING);

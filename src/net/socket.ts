@@ -25,11 +25,14 @@ export interface MailboxMessage {
   turn: number;
   wild: Uint8Array | null;
   choice: Uint8Array | null;
+  busy: boolean;
+  battleKind: number;
+  trainerId: number;
 }
 
 export interface NetHandlers {
   onStatus(text: string): void;
-  onJoined(info: { id: string; room: string; host: boolean; peers: PeerInfo[] }): void;
+  onJoined(info: { id: string; room: string; host: boolean; peers: PeerInfo[]; bossExtra: boolean }): void;
   onPeer(peer: PeerInfo): void;
   onBye(id: string): void;
   onPresence(id: string, presence: PresenceSnapshot): void;
@@ -44,6 +47,7 @@ export interface Session {
   pass: string;
   name: string;
   create: boolean;
+  bossExtra?: boolean;
 }
 
 export function loadSession(): Session | null {
@@ -134,6 +138,9 @@ export class GameSocket {
       turn: message.turn,
       wild: message.wild ? bytesToBase64(message.wild) : "",
       ch: message.choice ? bytesToBase64(message.choice) : "",
+      busy: message.busy ? 1 : 0,
+      kind: message.battleKind,
+      tid: message.trainerId,
     });
   }
 
@@ -182,6 +189,7 @@ export class GameSocket {
         room: String(msg.room || ""),
         host: Boolean(msg.host),
         peers: (msg.peers as PeerInfo[]) || [],
+        bossExtra: Boolean(msg.bossExtra),
       });
       this.handlers.onStatus(`In room ${String(msg.room || "")}`);
       return;
@@ -214,6 +222,9 @@ export class GameSocket {
         turn: Number(msg.turn) || 0,
         wild: msg.wild ? base64ToBytes(String(msg.wild), WILD_BYTES) : null,
         choice: msg.ch ? base64ToBytes(String(msg.ch), CHOICE_BYTES) : null,
+        busy: Number(msg.busy) === 1,
+        battleKind: Number(msg.kind) || 0,
+        trainerId: Number(msg.tid) || 0,
       });
       return;
     }

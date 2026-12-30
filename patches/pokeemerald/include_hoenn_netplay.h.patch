@@ -1,6 +1,6 @@
 --- /dev/null	2026-12-30 13:29:11.529429991 +0000
-+++ b/include/hoenn_netplay.h	2026-12-30 21:33:05.354145926 +0000
-@@ -0,0 +1,125 @@
++++ b/include/hoenn_netplay.h	2026-12-30 22:48:00.599308341 +0000
+@@ -0,0 +1,152 @@
 +#ifndef GUARD_HOENN_NETPLAY_H
 +#define GUARD_HOENN_NETPLAY_H
 +
@@ -11,7 +11,7 @@
 +// of the game's own ewram_data.
 +#define HOENN_MAILBOX_ADDR 0x0203F000
 +#define HOENN_MAILBOX_MAGIC 0x484F454E // 'HOEN'
-+#define HOENN_MAILBOX_VERSION 1
++#define HOENN_MAILBOX_VERSION 2
 +
 +#define HOENN_REMOTE_COUNT 3
 +#define HOENN_LOCALID_BASE 241
@@ -32,6 +32,14 @@
 +#define HOENN_TEST_NONE 0
 +#define HOENN_TEST_BOOT_FIELD 1
 +#define HOENN_TEST_FORCE_WILD 2
++#define HOENN_TEST_FORCE_TRAINER 3
++#define HOENN_TEST_GIVE_MASTER 4
++#define HOENN_TEST_BOOST_PARTY 5
++
++#define HOENN_KIND_WILD 0
++#define HOENN_KIND_TRAINER 1
++
++#define HOENN_SETTING_BOSS_EXTRA 1
 +
 +struct HoennRemote
 +{
@@ -99,7 +107,16 @@
 +    /*0x5EE*/ u16 debugHp[4];
 +    /*0x5F6*/ u16 debugSpecies[4];
 +    /*0x5FE*/ u8 battleStarted;
-+    /*0x5FF*/ u8 pad1;
++    /*0x5FF*/ u8 localBusy;
++
++    /*0x600*/ u8 battleKind;
++    /*0x601*/ u8 battleOutcome;
++    /*0x602*/ u16 trainerId;
++    /*0x604*/ u8 settings;
++    /*0x605*/ u8 peerBusy;
++    /*0x606*/ u8 localBadges;
++    /*0x607*/ u8 pulled;
++    /*0x608*/ u8 pad1[8];
 +} __attribute__((packed));
 +
 +// Volatile: the browser client writes this block between frames.
@@ -107,11 +124,21 @@
 +
 +void HoennNetplay_Tick(void);
 +bool8 HoennNetplay_IsCoopBattle(void);
++bool8 HoennNetplay_IsCoopTrainerBattle(void);
++void HoennNetplay_AwardCoopTrainerMoney(void);
 +bool8 HoennNetplay_TryBeginCoopWild(void);
++bool8 HoennNetplay_TryBeginCoopTrainer(void);
 +void HoennNetplay_PrepareCoopParties(void);
 +void HoennNetplay_FinishCoopBattle(void);
 +void HoennNetplay_OnWildBattleEnded(void);
++void HoennNetplay_OnTrainerBattleEnded(void);
++void HoennNetplay_OnBattleInit(void);
++bool8 HoennNetplay_PulledPartner(void);
++u32 HoennNetplay_SplitMoney(u32 money);
 +void HoennNetplay_NoteCaughtMon(struct Pokemon *mon);
++u8 HoennNetplay_SavedPartyCount(void);
++u16 HoennNetplay_CaughtSpecies(void);
++u32 HoennNetplay_CaughtPersonality(void);
 +void HoennNetplay_AdjustBattleControllers(void);
 +void HoennNetplay_CaptureLocalChoice(u8 battler, u8 command);
 +bool8 HoennNetplay_RemoteChoiceReady(u8 stage);
