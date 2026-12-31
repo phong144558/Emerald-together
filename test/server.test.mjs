@@ -143,6 +143,77 @@ test("rapid rejoins from the same client leave exactly one player", async () => 
   }
 });
 
+test("leaving a room removes the player and a rejoin does not duplicate them", async () => {
+  const port = 21080 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server/index.mjs"], {
+    cwd: root,
+    env: { ...process.env, PORT: String(port) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  try {
+    await delay(400);
+    const host = await open(port);
+    host.send(JSON.stringify({ t: "join", create: true, room: "LEAVE1", pass: "friends", name: "Host" }));
+    const hostJoined = await waitFor(host, (msg) => msg.t === "joined");
+
+    const guestClient = "11223344556677889900aabbccddeeff";
+    const guest = new WebSocket(`ws://127.0.0.1:${port}/ws?client=${guestClient}`);
+    await new Promise((resolve, reject) => {
+      guest.once("open", resolve);
+      guest.once("error", reject);
+    });
+    await waitFor(guest, (msg) => msg.t === "hello");
+    guest.send(JSON.stringify({
+      t: "join", create: false, room: "LEAVE1", pass: "friends", name: "Guest", client: guestClient,
+    }));
+    const guestJoined = await waitFor(guest, (msg) => msg.t === "joined");
+    assert.equal(guestJoined.peers.length, 2);
+
+    host.send(JSON.stringify({
+      t: "m", g: 0, n: 9, x: 10, y: 12, f: 1, gd: 0, ib: 0, ow: 1, pc: 1,
+      nm: "SE9TVA==", party: "", ph: 0, role: 0, seed: 0, turn: 0, wild: "", ch: "",
+      busy: 0, kind: 0, tid: 0, pt: 2, fr: 1,
+    }));
+    guest.send(JSON.stringify({
+      t: "m", g: 0, n: 9, x: 12, y: 12, f: 3, gd: 1, ib: 0, ow: 1, pc: 1,
+      nm: "R1VFU1Q=", party: "", ph: 0, role: 0, seed: 0, turn: 0, wild: "", ch: "",
+      busy: 0, kind: 0, tid: 0, pt: 1, fr: 2,
+    }));
+    await waitFor(host, (msg) => msg.t === "m" && msg.id === guestJoined.id);
+
+    const byeWait = waitFor(host, (msg) => msg.t === "bye" && msg.id === guestJoined.id);
+    const leftWait = waitFor(guest, (msg) => msg.t === "left");
+    guest.send(JSON.stringify({ t: "leave" }));
+    await leftWait;
+    const bye = await byeWait;
+    assert.equal(bye.id, guestJoined.id);
+
+    guest.close();
+    await delay(150);
+    const afterLeave = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json());
+    assert.equal(afterLeave.connections, 1);
+
+    const again = new WebSocket(`ws://127.0.0.1:${port}/ws?client=${guestClient}`);
+    await new Promise((resolve, reject) => {
+      again.once("open", resolve);
+      again.once("error", reject);
+    });
+    await waitFor(again, (msg) => msg.t === "hello");
+    again.send(JSON.stringify({
+      t: "join", create: false, room: "LEAVE1", pass: "friends", name: "Guest", client: guestClient,
+    }));
+    const rejoined = await waitFor(again, (msg) => msg.t === "joined");
+    assert.equal(rejoined.peers.filter((peer) => peer.name === "Guest").length, 1);
+    assert.equal(rejoined.peers.length, 2);
+    assert.equal(rejoined.peers.some((peer) => peer.id === hostJoined.id), true);
+
+    host.close();
+    again.close();
+  } finally {
+    child.kill("SIGTERM");
+  }
+});
+
 test("fifth websocket is rejected and binary payloads are refused", async () => {
   const port = 19080 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, ["server/index.mjs"], {

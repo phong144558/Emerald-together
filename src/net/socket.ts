@@ -122,13 +122,21 @@ export class GameSocket {
     this.open();
   }
 
+  leave(): void {
+    this.send({ t: "leave" });
+    this.disconnect();
+  }
+
   disconnect(): void {
     this.closedByUser = true;
     this.session = null;
+    this.retry = 0;
+    this.selfId = "";
     saveSession(null);
     window.clearInterval(this.pingTimer);
-    this.ws?.close();
+    const ws = this.ws;
     this.ws = null;
+    ws?.close();
   }
 
   get connected(): boolean {
@@ -232,6 +240,7 @@ export class GameSocket {
       window.setTimeout(() => this.open(), wait);
     });
     ws.addEventListener("error", () => {
+      if (this.closedByUser || this.ws !== ws) return;
       this.handlers.onError("Could not connect. Check that the game is still running, then try again.");
     });
   }

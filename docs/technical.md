@@ -25,7 +25,7 @@ npm start
 Open [http://localhost:8080](http://localhost:8080).
 
 1. Drop your Emerald `.gba` on the page, or choose a file. It is checked for game code `BPEE` and cached in IndexedDB, so a later visit reloads it. A clean retail ROM (SHA1 `f3ae088181bf583e55daf962a92bb46f4f1d07b7`) is patched in the browser with the bundled `.bps`. You can also apply that patch yourself before loading the file.
-2. Create a room with a passphrase, or join with the room code and the same passphrase. Join and Create stay disabled while that browser is connecting or already in the room. A second join from the same browser replaces the earlier connection instead of adding another player.
+2. Create a room with a passphrase, or join with the room code and the same passphrase. Join and Create stay disabled while that browser is connecting or already in the room. Leave room closes that connection, clears the saved room session, and returns the player to the lobby. A second join from the same browser replaces the earlier connection instead of adding another player.
 3. Walk around. Other players on the same map appear inside the game as overworld characters. If a partner is on the same map and not in a menu, dialogue, or another battle, a wild encounter or trainer battle pulls both players into one double battle. Each player sees their own trainer and Pokemon beside the partner, and chooses moves for their own Pokemon on the game's battle screen. In a wild double battle, catching one wild Pokemon does not end the fight. The room host can leave boss parties vanilla, or turn on one extra boss Pokemon when creating the room.
 
 The old canvas overlay is not part of the normal screen. Add `?debugOverlay=1` only if you need that debug drawing.
@@ -64,7 +64,7 @@ npm run build
 npm run check:same-origin
 ```
 
-The server tests start the relay, check the isolation headers and Content-Security-Policy, join a room, reject a bad passphrase, forward presence and mailbox packets, refuse a fifth socket, refuse a binary WebSocket payload, and check that rapid rejoins from one browser leave exactly one player. `check:same-origin` scans the build for external `http(s)` hosts and opens the app in Chrome to fail on any request that is not same-origin.
+The server tests start the relay, check the isolation headers and Content-Security-Policy, join a room, reject a bad passphrase, forward presence and mailbox packets, refuse a fifth socket, refuse a binary WebSocket payload, check that rapid rejoins from one browser leave exactly one player, and check that leaving a room removes that player so the other side sees them go and a later rejoin does not duplicate them. `check:same-origin` scans the build for external `http(s)` hosts and opens the app in Chrome to fail on any request that is not same-origin.
 
 Rebuild the patch from source with `scripts/build-coop-patch.sh` after installing pret's agbcc toolchain. That script keeps the built ROM outside the repository.
 

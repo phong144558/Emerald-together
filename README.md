@@ -41,7 +41,7 @@ npm start
 Open http://localhost:8080.
 
 1. Drop your `.gba` file on the page, or choose a file. A clean retail ROM is patched in the browser. The ROM and save stay in IndexedDB.
-2. Create a room with a passphrase, or join with the room code and the same passphrase.
+2. Create a room with a passphrase, or join with the room code and the same passphrase. Use Leave room when you want to go back and join or create another room.
 3. Walk. Friends on the same map appear in the game. Press A on a friend for Trade, Battle, Follow, or Cancel.
 
 | Action | Keyboard |

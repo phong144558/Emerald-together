@@ -96,6 +96,7 @@ app.innerHTML = `
         <div class="row">
           <button id="createRoom" type="button">Create room</button>
           <button id="joinRoom" type="button">Join room</button>
+          <button id="leaveRoom" type="button" hidden>Leave room</button>
         </div>
         <p id="connStatus" class="muted">Offline</p>
         <div id="roomShare" class="room-share" hidden>
@@ -559,12 +560,29 @@ function sessionFromForm(create: boolean) {
 
 const createRoomBtn = document.querySelector<HTMLButtonElement>("#createRoom")!;
 const joinRoomBtn = document.querySelector<HTMLButtonElement>("#joinRoom")!;
+const leaveRoomBtn = document.querySelector<HTMLButtonElement>("#leaveRoom")!;
 let roomActionLocked = false;
 let inRoom = false;
 
 function setRoomButtons(disabled: boolean): void {
   createRoomBtn.disabled = disabled;
   joinRoomBtn.disabled = disabled;
+  leaveRoomBtn.hidden = !inRoom;
+  leaveRoomBtn.disabled = !inRoom;
+}
+
+function returnToLobby(message: string): void {
+  inRoom = false;
+  roomActionLocked = false;
+  partnerGone = true;
+  remotes.clear();
+  peerMail.clear();
+  currentRoom = "";
+  showRoom("");
+  (document.querySelector("#bossExtra") as HTMLInputElement).disabled = false;
+  setRoomButtons(false);
+  setConnection("Offline");
+  roomStatus.textContent = message;
 }
 
 function beginRoom(session: ReturnType<typeof sessionFromForm>): void {
@@ -591,6 +609,12 @@ joinRoomBtn.addEventListener("click", () => {
     return;
   }
   beginRoom(session);
+});
+
+leaveRoomBtn.addEventListener("click", () => {
+  if (!inRoom && !net.active) return;
+  net.leave();
+  returnToLobby("You left the room. You can create or join another room.");
 });
 
 async function copyRoomCode(): Promise<void> {
