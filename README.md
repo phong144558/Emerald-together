@@ -25,7 +25,7 @@ npm start
 Open [http://localhost:8080](http://localhost:8080).
 
 1. Choose your Emerald `.gba`. It is checked for game code `BPEE` and cached in IndexedDB, so a later visit reloads it. A clean retail ROM (SHA1 `f3ae088181bf583e55daf962a92bb46f4f1d07b7`) is patched in the browser with the bundled `.bps`. You can also apply that patch yourself before loading the file.
-2. Create a room with a passphrase, or join with the room code and the same passphrase.
+2. Create a room with a passphrase, or join with the room code and the same passphrase. Join and Create stay disabled while that browser is connecting or already in the room. A second join from the same browser replaces the earlier connection instead of adding another player.
 3. Walk around. Other players on the same map appear inside the game as overworld characters. If a partner is on the same map and not in a menu, dialogue, or another battle, a wild encounter or trainer battle pulls both players into one double battle. Each player sees their own trainer and Pokemon beside the partner, and chooses moves for their own Pokemon on the game's battle screen. In a wild double battle, catching one wild Pokemon does not end the fight. The room host can leave boss parties vanilla, or turn on one extra boss Pokemon when creating the room.
 
 The old canvas overlay is not part of the normal screen. Add `?debugOverlay=1` only if you need that debug drawing.
@@ -46,8 +46,14 @@ Open [http://localhost:8080/?mock=1](http://localhost:8080/?mock=1). A fake over
 | Start | Enter | Start |
 | Select | Shift | Select |
 | L / R | A / S | L / R |
+| Hold 5x | Tab | |
+| Cycle speed | \` | |
 
-Touch buttons appear on narrow screens.
+Each player chooses 1x through 5x in **Game speed**. The choice is stored in this browser. The game runs that many emulator frames per display frame. Sound plays at 1x and is muted at higher speeds. Mailbox updates stay on wall-clock time, so a 5x player does not send five times as many WebSocket messages. A co-op battle waits for the partner even when the two games run at different speeds.
+
+While the game is running, arrows, WASD, Space, Enter, Backspace, Tab, and \` do not scroll or move the page. Room code, passphrase, and name fields still accept typing. The desktop layout keeps the game in the viewport; the player list scrolls on its own if it is long.
+
+Touch buttons appear on narrow screens. The speed buttons stay under the game screen.
 
 ## Tests
 
@@ -58,7 +64,7 @@ npm run build
 npm run check:same-origin
 ```
 
-The server tests start the relay, check the isolation headers and Content-Security-Policy, join a room, reject a bad passphrase, forward presence and mailbox packets, refuse a fifth socket, and refuse a binary WebSocket payload. `check:same-origin` scans the build for external `http(s)` hosts and opens the app in Chrome to fail on any request that is not same-origin.
+The server tests start the relay, check the isolation headers and Content-Security-Policy, join a room, reject a bad passphrase, forward presence and mailbox packets, refuse a fifth socket, refuse a binary WebSocket payload, and check that rapid rejoins from one browser leave exactly one player. `check:same-origin` scans the build for external `http(s)` hosts and opens the app in Chrome to fail on any request that is not same-origin.
 
 Rebuild the patch from source with `scripts/build-coop-patch.sh` after installing pret's agbcc toolchain. That script keeps the built ROM outside the repository.
 

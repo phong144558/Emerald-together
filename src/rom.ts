@@ -7,7 +7,7 @@ export interface RomCheck {
 
 export function inspectGbaRom(bytes: Uint8Array): RomCheck {
   if (bytes.byteLength < 0xc0) {
-    return { ok: false, title: "", gameCode: "", reason: "File is too small to be a GBA ROM." };
+    return { ok: false, title: "", gameCode: "", reason: "That file is too small to be a Pokemon Emerald ROM." };
   }
   const title = new TextDecoder("ascii").decode(bytes.subarray(0xa0, 0xac)).replace(/\0/g, "").trim();
   const gameCode = new TextDecoder("ascii").decode(bytes.subarray(0xac, 0xb0));
@@ -16,7 +16,7 @@ export function inspectGbaRom(bytes: Uint8Array): RomCheck {
       ok: false,
       title,
       gameCode,
-      reason: `Expected Pokemon Emerald US (game code BPEE), found ${gameCode || "unknown"}.`,
+      reason: "This ROM isn't a supported Emerald version.",
     };
   }
   return { ok: true, title, gameCode };

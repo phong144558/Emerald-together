@@ -1,14 +1,13 @@
-diff --git a/include/battle_setup.h b/include/battle_setup.h
-index 41ab138..cfd2dd5 100644
 --- a/include/battle_setup.h
 +++ b/include/battle_setup.h
-@@ -19,6 +19,9 @@ extern u16 gTrainerBattleOpponent_B;
+@@ -19,6 +19,10 @@
  extern u16 gPartnerTrainerId;
  
  void BattleSetup_StartWildBattle(void);
 +void BattleSetup_StartCoopWildBattle(void);
 +void BattleSetup_StartCoopTrainerBattle(void);
 +void BattleSetup_StartSoloTrainerBattle(void);
++void BattleSetup_StartFriendlyBattle(void);
  void BattleSetup_StartBattlePikeWildBattle(void);
  void BattleSetup_StartRoamerBattle(void);
  void StartWallyTutorialBattle(void);

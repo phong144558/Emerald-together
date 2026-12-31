@@ -1,5 +1,4 @@
 import { remoteScreenPos, type PresenceSnapshot } from "./emerald/ramReader";
-import { speciesName } from "./emerald/species";
 
 export interface RemotePlayer {
   id: string;
@@ -7,6 +6,15 @@ export interface RemotePlayer {
   presence: PresenceSnapshot | null;
   displayX: number;
   displayY: number;
+}
+
+export interface PlayerCard {
+  name: string;
+  you: boolean;
+  location: string;
+  lead: string;
+  partyCount: number;
+  partner: string;
 }
 
 const COLORS = ["#f2c14e", "#7bd389", "#6cb6ff", "#f28b82"];
@@ -54,36 +62,22 @@ export class PresenceOverlay {
   }
 }
 
-export function renderPlayerList(
-  root: HTMLElement,
-  local: PresenceSnapshot | null,
-  remotes: RemotePlayer[],
-): void {
-  const rows: string[] = [];
-  if (local) {
-    rows.push(playerRow("You", local, true));
+export function renderPlayerList(root: HTMLElement, cards: PlayerCard[]): void {
+  if (!cards.length) {
+    root.innerHTML = `<p class="muted">No one else is here yet.</p>`;
+    return;
   }
-  for (const remote of remotes) {
-    if (!remote.presence) {
-      rows.push(`<div class="player"><strong>${escapeHtml(remote.name)}</strong><span>Waiting for game data</span></div>`);
-      continue;
-    }
-    rows.push(playerRow(remote.presence.name || remote.name, remote.presence, false));
-  }
-  root.innerHTML = rows.join("") || `<p class="muted">No players yet.</p>`;
-}
-
-function playerRow(label: string, p: PresenceSnapshot, you: boolean): string {
-  const where = p.inOverworld
-    ? `Map ${p.mapGroup}.${p.mapNum} · (${p.x}, ${p.y})`
-    : "Not in the overworld";
-  const mon = p.partySpecies ? speciesName(p.partySpecies) : "No party";
-  const gender = p.gender === 1 ? "Girl" : "Boy";
-  return `<div class="player ${you ? "you" : ""}">
-    <strong>${escapeHtml(label)}</strong>
-    <span>${escapeHtml(where)}</span>
-    <span>${gender} · ${escapeHtml(mon)}</span>
-  </div>`;
+  root.innerHTML = cards.map((card) => {
+    const party = card.partyCount > 0
+      ? `${escapeHtml(card.lead)} · ${card.partyCount} Pokémon`
+      : "No Pokémon yet";
+    return `<div class="player ${card.you ? "you" : ""}">
+      <strong>${escapeHtml(card.name)}</strong>
+      <span>${escapeHtml(card.location)}</span>
+      <span>${party}</span>
+      ${card.partner ? `<span>${escapeHtml(card.partner)}</span>` : ""}
+    </div>`;
+  }).join("");
 }
 
 function escapeHtml(value: string): string {

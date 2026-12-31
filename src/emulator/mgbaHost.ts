@@ -44,11 +44,12 @@ export class MgbaHost {
     this.ewramBuffer = null;
   }
 
-  frame(inputMask: number): void {
+  frame(inputMask: number, present = true, audio = true): void {
     if (!this.core || !this.running) return;
     const result = this.core.runFrame(inputMask);
-    this.blit();
-    this.playAudio(result.audioSampleRate);
+    if (present) this.blit();
+    // Above 1x, drop audio instead of queueing sped-up samples that crackle.
+    this.playAudio(result.audioSampleRate, audio);
   }
 
   snapshotMemory(): boolean {
@@ -194,10 +195,10 @@ export class MgbaHost {
     ctx.putImageData(image, 0, 0);
   }
 
-  private playAudio(sampleRate: number): void {
+  private playAudio(sampleRate: number, audible: boolean): void {
     if (!this.core) return;
     const samples = this.core.getAudioSamples();
-    if (!samples.length) return;
+    if (!samples.length || !audible) return;
     if (!this.audioCtx) this.audioCtx = new AudioContext({ sampleRate });
     const ctx = this.audioCtx;
     if (ctx.state === "suspended") void ctx.resume();

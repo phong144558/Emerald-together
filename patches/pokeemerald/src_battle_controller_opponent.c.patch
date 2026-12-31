@@ -1,8 +1,6 @@
-diff --git a/src/battle_controller_opponent.c b/src/battle_controller_opponent.c
-index 12d0f8a..8dff71f 100644
 --- a/src/battle_controller_opponent.c
 +++ b/src/battle_controller_opponent.c
-@@ -225,7 +225,9 @@ static void Intro_WaitForShinyAnimAndHealthbox(void)
+@@ -225,7 +225,9 @@
      bool8 healthboxAnimDone = FALSE;
      bool8 twoMons;
  
@@ -13,7 +11,7 @@ index 12d0f8a..8dff71f 100644
      {
          if (gSprites[gHealthboxSpriteIds[gActiveBattler]].callback == SpriteCallbackDummy)
              healthboxAnimDone = TRUE;
-@@ -294,6 +296,15 @@ static void Intro_TryShinyAnimShowHealthbox(void)
+@@ -294,6 +296,15 @@
      bool32 bgmRestored = FALSE;
      bool32 battlerAnimsDone = FALSE;
  
@@ -29,7 +27,7 @@ index 12d0f8a..8dff71f 100644
      if (!gBattleSpritesDataPtr->healthBoxesData[gActiveBattler].triedShinyMonAnim
       && !gBattleSpritesDataPtr->healthBoxesData[gActiveBattler].ballAnimActive
       && !gBattleSpritesDataPtr->healthBoxesData[gActiveBattler].finishedShinyMonAnim)
-@@ -311,12 +322,17 @@ static void Intro_TryShinyAnimShowHealthbox(void)
+@@ -311,12 +322,17 @@
      {
          if (!gBattleSpritesDataPtr->healthBoxesData[gActiveBattler].healthboxSlideInStarted)
          {
@@ -48,7 +46,7 @@ index 12d0f8a..8dff71f 100644
              UpdateHealthboxAttribute(gHealthboxSpriteIds[gActiveBattler], &gEnemyParty[gBattlerPartyIndexes[gActiveBattler]], HEALTHBOX_ALL);
              StartHealthboxSlideIn(gActiveBattler);
              SetHealthboxSpriteVisible(gHealthboxSpriteIds[gActiveBattler]);
-@@ -345,7 +361,8 @@ static void Intro_TryShinyAnimShowHealthbox(void)
+@@ -345,7 +361,8 @@
          bgmRestored = TRUE;
      }
  
@@ -58,7 +56,7 @@ index 12d0f8a..8dff71f 100644
      {
          if (gSprites[gBattleControllerData[gActiveBattler]].callback == SpriteCallbackDummy
              && gSprites[gBattlerSpriteIds[gActiveBattler]].callback == SpriteCallbackDummy)
-@@ -366,7 +383,8 @@ static void Intro_TryShinyAnimShowHealthbox(void)
+@@ -366,7 +383,8 @@
  
      if (bgmRestored && battlerAnimsDone)
      {
@@ -68,7 +66,7 @@ index 12d0f8a..8dff71f 100644
          {
              DestroySprite(&gSprites[gBattleControllerData[BATTLE_PARTNER(gActiveBattler)]]);
              SetBattlerShadowSpriteCallback(BATTLE_PARTNER(gActiveBattler), GetMonData(&gEnemyParty[gBattlerPartyIndexes[BATTLE_PARTNER(gActiveBattler)]], MON_DATA_SPECIES));
-@@ -1914,8 +1932,15 @@ static void Task_StartSendOutAnim(u8 taskId)
+@@ -1914,8 +1932,15 @@
          gBattleBufferA[gActiveBattler][1] = gBattlerPartyIndexes[gActiveBattler];
          StartSendOutAnim(gActiveBattler, FALSE);
          gActiveBattler ^= BIT_FLANK;

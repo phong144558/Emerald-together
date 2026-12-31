@@ -43,5 +43,5 @@ const NAMES = [
 ];
 
 export function speciesName(id: number): string {
-  return NAMES[id] ?? `Species ${id}`;
+  return NAMES[id] ?? "Unknown";
 }

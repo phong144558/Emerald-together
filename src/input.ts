@@ -27,6 +27,20 @@ const KEY_MAP: Record<string, number> = {
   KeyD: BUTTON.RIGHT,
 };
 
+const PAGE_KEYS = new Set([
+  ...Object.keys(KEY_MAP),
+  "Space",
+  "Backspace",
+  "Tab",
+  "Backquote",
+]);
+
+function typingInField(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  return target.isContentEditable;
+}
+
 export class InputState {
   private keys = new Set<string>();
   private extra = 0;
@@ -40,13 +54,14 @@ export class InputState {
 
   attach(target: Window = window): void {
     target.addEventListener("keydown", (event) => {
+      if (typingInField(event.target)) return;
+      // Repeat events must still be cancelled. Otherwise a held arrow scrolls the page.
+      if (PAGE_KEYS.has(event.code)) event.preventDefault();
       if (event.repeat) return;
-      if (KEY_MAP[event.code] && !(event.target instanceof HTMLInputElement)) {
-        event.preventDefault();
-        this.keys.add(event.code);
-      }
+      if (KEY_MAP[event.code]) this.keys.add(event.code);
     });
     target.addEventListener("keyup", (event) => {
+      if (!typingInField(event.target) && PAGE_KEYS.has(event.code)) event.preventDefault();
       this.keys.delete(event.code);
     });
   }

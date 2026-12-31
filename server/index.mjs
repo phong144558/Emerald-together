@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { WebSocketServer } from "ws";
-import { RoomHub, MAX_CONNECTIONS } from "./rooms.mjs";
+import { RoomHub, MAX_CONNECTIONS, clientIdFromRequest } from "./rooms.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
@@ -80,7 +80,7 @@ server.on("upgrade", (req, socket, head) => {
     socket.destroy();
     return;
   }
-  if (hub.connectionCount() >= MAX_CONNECTIONS) {
+  if (!hub.allowsConnection(clientIdFromRequest(req))) {
     const body = "This server allows 4 WebSocket connections. All seats are taken.";
     socket.write(
       "HTTP/1.1 503 Service Unavailable\r\n" +
@@ -97,8 +97,8 @@ server.on("upgrade", (req, socket, head) => {
   });
 });
 
-wss.on("connection", (ws) => {
-  hub.accept(ws);
+wss.on("connection", (ws, req) => {
+  hub.accept(ws, req);
 });
 
 const heartbeat = setInterval(() => {

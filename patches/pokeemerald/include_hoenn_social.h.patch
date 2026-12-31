@@ -1,0 +1,64 @@
+--- a/include/hoenn_social.h
++++ b/include/hoenn_social.h
+@@ -0,0 +1,61 @@
++#ifndef GUARD_HOENN_SOCIAL_H
++#define GUARD_HOENN_SOCIAL_H
++
++#include "global.h"
++
++#define HOENN_SOCIAL_NONE 0
++#define HOENN_SOCIAL_TRADE 1
++#define HOENN_SOCIAL_BATTLE 2
++#define HOENN_SOCIAL_FOLLOW 3
++#define HOENN_SOCIAL_UNFOLLOW 4
++
++#define HOENN_SOCIAL_IDLE 0
++#define HOENN_SOCIAL_OFFER 1
++#define HOENN_SOCIAL_ACCEPT 2
++#define HOENN_SOCIAL_DECLINE 3
++#define HOENN_SOCIAL_CANCEL 4
++
++#define HOENN_FOLLOW_NONE 0
++#define HOENN_FOLLOW_LEADER 1
++#define HOENN_FOLLOW_FOLLOWER 2
++
++#define HOENN_TRAINER_FLAG_BYTES 108
++
++struct HoennSocialPeer
++{
++    /*0x00*/ u16 token;
++    /*0x02*/ u16 partnerToken;
++    /*0x04*/ u8 seq;
++    /*0x05*/ u8 action;
++    /*0x06*/ u16 target;
++    /*0x08*/ u8 state;
++    /*0x09*/ u8 tradeSlot;
++    /*0x0A*/ u8 tradeReady;
++    /*0x0B*/ u8 tradeConfirm;
++    /*0x0C*/ u8 followRole;
++    /*0x0D*/ u8 friendlyBattle;
++    /*0x0E*/ u8 badges;
++    /*0x0F*/ u8 pad;
++    /*0x10*/ u8 tradeMon[100];
++    /*0x74*/ u8 trainerFlags[HOENN_TRAINER_FLAG_BYTES];
++} __attribute__((packed));
++
++const u8 *HoennSocial_ScriptForLocalId(u8 localId);
++void HoennSocial_Tick(void);
++void HoennSocial_UpdateNameTags(void);
++bool8 HoennSocial_IsPartnerSlot(u8 slot);
++bool8 HoennSocial_HasPartner(void);
++bool8 HoennSocial_IsFriendlyBattle(void);
++void HoennSocial_FinishFriendlyBattle(void);
++void HoennSocial_ApplyFriendlyParty(void);
++void HoennSocial_PublishStory(void);
++u8 HoennSocial_PartnerSlot(void);
++
++bool8 HoennSocial_InteractNative(void);
++bool8 HoennSocial_IncomingNative(void);
++
++extern const u8 HoennScript_RemotePlayer[];
++extern const u8 HoennScript_IncomingOffer[];
++extern const u8 HoennScript_SafeEnd[];
++
++#endif

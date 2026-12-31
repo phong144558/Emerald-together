@@ -1,20 +1,18 @@
-diff --git a/include/hoenn_netplay.h b/include/hoenn_netplay.h
-new file mode 100644
-index 0000000..b910757
---- /dev/null
+--- a/include/hoenn_netplay.h
 +++ b/include/hoenn_netplay.h
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,185 @@
 +#ifndef GUARD_HOENN_NETPLAY_H
 +#define GUARD_HOENN_NETPLAY_H
 +
 +#include "pokemon.h"
++#include "hoenn_social.h"
 +
 +// Fixed EWRAM mailbox. The browser client reads and writes this block.
 +// Vanilla Emerald EWRAM ends near 0x0203CF64, so this reservation stays clear
 +// of the game's own ewram_data.
 +#define HOENN_MAILBOX_ADDR 0x0203F000
 +#define HOENN_MAILBOX_MAGIC 0x484F454E // 'HOEN'
-+#define HOENN_MAILBOX_VERSION 2
++#define HOENN_MAILBOX_VERSION 3
 +
 +#define HOENN_REMOTE_COUNT 3
 +#define HOENN_LOCALID_BASE 241
@@ -44,6 +42,7 @@ index 0000000..b910757
 +#define HOENN_TEST_WEAKEN_PARTY 9
 +#define HOENN_TEST_DROP_ENEMY_HP 10
 +#define HOENN_TEST_FAINT_PLAYERS 11
++#define HOENN_TEST_GIVE_TRADE_MON 12
 +
 +#define HOENN_KIND_WILD 0
 +#define HOENN_KIND_TRAINER 1
@@ -126,7 +125,28 @@ index 0000000..b910757
 +    /*0x606*/ u8 localBadges;
 +    /*0x607*/ u8 pulled;
 +    /*0x608*/ u32 localMoney;
-+    /*0x60C*/ u8 pad1[4];
++    /*0x60C*/ u8 localSpeed;
++    /*0x60D*/ u8 pad1[3];
++
++    /*0x610*/ u16 localToken;
++    /*0x612*/ u16 partnerToken;
++    /*0x614*/ u8 socialSeq;
++    /*0x615*/ u8 socialAction;
++    /*0x616*/ u16 socialTarget;
++    /*0x618*/ u8 socialState;
++    /*0x619*/ u8 tradeSlot;
++    /*0x61A*/ u8 tradeReady;
++    /*0x61B*/ u8 tradeConfirm;
++    /*0x61C*/ u8 followRole;
++    /*0x61D*/ u8 friendlyBattle;
++    /*0x61E*/ u8 storyBadges;
++    /*0x61F*/ u8 socialPad;
++    /*0x620*/ u8 tradeMon[100];
++    /*0x684*/ u8 trainerFlags[HOENN_TRAINER_FLAG_BYTES];
++    /*0x6F0*/ u16 remoteToken[HOENN_REMOTE_COUNT];
++    /*0x6F6*/ u16 remoteTokenPad;
++    /*0x6F8*/ struct HoennSocialPeer peerSocial[HOENN_REMOTE_COUNT];
++    /*0x998*/ u8 socialTail[0x68];
 +} __attribute__((packed));
 +
 +// Volatile: the browser client writes this block between frames.

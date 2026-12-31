@@ -1,8 +1,6 @@
-diff --git a/data/battle_scripts_2.s b/data/battle_scripts_2.s
-index 954509c..5b203ac 100644
 --- a/data/battle_scripts_2.s
 +++ b/data/battle_scripts_2.s
-@@ -83,9 +83,14 @@ BattleScript_TryNicknameCaughtMon::
+@@ -83,9 +83,14 @@
  BattleScript_GiveCaughtMonEnd::
  	givecaughtmon
  BattleScript_SuccessBallThrowEnd::

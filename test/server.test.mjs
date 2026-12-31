@@ -98,6 +98,51 @@ test("relay joins a room, rejects a bad passphrase, and forwards presence", asyn
   }
 });
 
+test("rapid rejoins from the same client leave exactly one player", async () => {
+  const port = 20080 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["server/index.mjs"], {
+    cwd: root,
+    env: { ...process.env, PORT: String(port) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  try {
+    await delay(400);
+    const host = await open(port);
+    host.send(JSON.stringify({ t: "join", create: true, room: "DEDUP1", pass: "friends", name: "Host" }));
+    await waitFor(host, (msg) => msg.t === "joined");
+
+    const client = "aabbccddeeff00112233445566778899";
+    const guests = [];
+    let joined = null;
+    for (let i = 0; i < 4; i++) {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?client=${client}`);
+      guests.push(ws);
+      const joinedWait = waitFor(ws, (msg) => msg.t === "joined");
+      await new Promise((resolve, reject) => {
+        ws.once("open", resolve);
+        ws.once("error", reject);
+      });
+      ws.send(JSON.stringify({ t: "join", create: false, room: "DEDUP1", pass: "friends", name: "Lodai", client }));
+      joined = await joinedWait;
+    }
+    assert.equal(joined.peers.filter((peer) => peer.name === "Lodai").length, 1);
+    assert.equal(joined.peers.length, 2);
+
+    await delay(200);
+    const health = await fetch(`http://127.0.0.1:${port}/api/health`);
+    const body = await health.json();
+    assert.equal(body.connections, 2);
+
+    const openGuests = guests.filter((ws) => ws.readyState === WebSocket.OPEN);
+    assert.equal(openGuests.length, 1);
+
+    host.close();
+    for (const ws of guests) ws.close();
+  } finally {
+    child.kill("SIGTERM");
+  }
+});
+
 test("fifth websocket is rejected and binary payloads are refused", async () => {
   const port = 19080 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, ["server/index.mjs"], {

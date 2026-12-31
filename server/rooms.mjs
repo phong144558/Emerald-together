@@ -29,6 +29,20 @@ function safeText(value, max) {
   return value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, max);
 }
 
+export function safeClientId(value) {
+  const id = safeText(value, 64).toLowerCase();
+  return /^[a-z0-9_-]{8,64}$/.test(id) ? id : "";
+}
+
+export function clientIdFromRequest(req) {
+  try {
+    const url = new URL(req?.url || "/", "http://localhost");
+    return safeClientId(url.searchParams.get("client") || "");
+  } catch {
+    return "";
+  }
+}
+
 export class RoomHub {
   constructor() {
     this.rooms = new Map();
@@ -39,14 +53,42 @@ export class RoomHub {
     return this.sockets.size;
   }
 
-  accept(ws) {
+  allowsConnection(clientId) {
+    if (clientId && this.findByClientId(clientId)) return true;
+    return this.sockets.size < MAX_CONNECTIONS;
+  }
+
+  findByClientId(clientId) {
+    if (!clientId) return null;
+    for (const client of this.sockets.values()) {
+      if (client.clientId === clientId) return client;
+    }
+    return null;
+  }
+
+  evict(client) {
+    if (!client || client.replaced) return;
+    client.replaced = true;
+    this.leaveRoom(client);
+    if (this.sockets.get(client.id) === client) this.sockets.delete(client.id);
+    try {
+      client.ws.close(4001, "replaced");
+    } catch {
+      /* ignore */
+    }
+  }
+
+  accept(ws, req) {
+    const clientId = clientIdFromRequest(req);
+    const previous = this.findByClientId(clientId);
+    if (previous) this.evict(previous);
     if (this.sockets.size >= MAX_CONNECTIONS) {
-      send(ws, { t: "err", code: "full", msg: "This server allows 4 connections. All seats are taken." });
+      send(ws, { t: "err", code: "full", msg: "The server is full right now. Try again in a moment." });
       ws.close(4000, "full");
       return;
     }
-    const id = makeId();
-    const client = { id, ws, room: null, alive: true, joined: false };
+    const id = clientId || makeId();
+    const client = { id, clientId, ws, room: null, alive: true, joined: false, replaced: false };
     this.sockets.set(id, client);
     ws.isAlive = true;
     ws.on("pong", () => {
@@ -61,19 +103,19 @@ export class RoomHub {
 
   onMessage(client, data, isBinary) {
     if (isBinary) {
-      send(client.ws, { t: "err", code: "binary", msg: "Binary messages are not accepted." });
+      send(client.ws, { t: "err", code: "binary", msg: "Something went wrong. Try joining again." });
       return;
     }
     const text = typeof data === "string" ? data : data.toString("utf8");
     if (text.length > 12000) {
-      send(client.ws, { t: "err", code: "too_large", msg: "Message too large." });
+      send(client.ws, { t: "err", code: "too_large", msg: "Something went wrong. Try joining again." });
       return;
     }
     let msg;
     try {
       msg = JSON.parse(text);
     } catch {
-      send(client.ws, { t: "err", code: "bad_json", msg: "Messages must be JSON." });
+      send(client.ws, { t: "err", code: "bad_json", msg: "Something went wrong. Try joining again." });
       return;
     }
     if (!msg || typeof msg !== "object") return;
@@ -108,6 +150,13 @@ export class RoomHub {
       send(client.ws, { t: "err", code: "pass", msg: "A room passphrase is required." });
       return;
     }
+    const clientId = safeClientId(msg.client) || client.clientId;
+    if (clientId) {
+      client.clientId = clientId;
+      for (const other of [...this.sockets.values()]) {
+        if (other !== client && other.clientId === clientId) this.evict(other);
+      }
+    }
     this.leaveRoom(client);
 
     let room = code ? this.rooms.get(code) : null;
@@ -131,7 +180,7 @@ export class RoomHub {
       this.rooms.set(code, room);
     }
     if (!room) {
-      send(client.ws, { t: "err", code: "missing", msg: "Room not found. The host may still be reconnecting." });
+      send(client.ws, { t: "err", code: "missing", msg: "That room isn't open yet. Ask the host to create it." });
       return;
     }
     if (room.pass !== pass) {
@@ -226,7 +275,8 @@ export class RoomHub {
   }
 
   drop(client) {
-    if (!this.sockets.has(client.id)) return;
+    if (client.replaced) return;
+    if (this.sockets.get(client.id) !== client) return;
     this.leaveRoom(client);
     this.sockets.delete(client.id);
   }
@@ -288,5 +338,10 @@ function compactMailbox(msg) {
   out.busy = Number(msg.busy) === 1 ? 1 : 0;
   out.kind = Number.isFinite(Number(msg.kind)) ? Math.trunc(Number(msg.kind)) : 0;
   out.tid = Number.isFinite(Number(msg.tid)) ? Math.trunc(Number(msg.tid)) : 0;
+  for (const key of ["pt", "sq", "sa", "st", "ss", "ts", "tr", "tc", "fr", "fb", "sb"]) {
+    out[key] = Number.isFinite(Number(msg[key])) ? Math.trunc(Number(msg[key])) : 0;
+  }
+  out.tm = safeText(msg.tm, 160);
+  out.tf = safeText(msg.tf, 180);
   return out;
 }

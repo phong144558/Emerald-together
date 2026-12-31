@@ -1,5 +1,3 @@
-diff --git a/src/battle_message.c b/src/battle_message.c
-index a15a4b9..ffcaf04 100644
 --- a/src/battle_message.c
 +++ b/src/battle_message.c
 @@ -28,6 +28,7 @@
@@ -10,7 +8,7 @@ index a15a4b9..ffcaf04 100644
  
  struct BattleWindowText
  {
-@@ -400,6 +401,7 @@ static const u8 sText_DoItPkmn[] = _("Do it! {B_BUFF1}!");
+@@ -400,6 +401,7 @@
  static const u8 sText_GoForItPkmn[] = _("Go for it, {B_BUFF1}!");
  static const u8 sText_YourFoesWeakGetEmPkmn[] = _("Your foe's weak!\nGet 'em, {B_BUFF1}!");
  static const u8 sText_LinkPartnerSentOutPkmnGoPkmn[] = _("{B_LINK_PARTNER_NAME} sent out {B_LINK_PLAYER_MON2_NAME}!\nGo! {B_LINK_PLAYER_MON1_NAME}!");
@@ -18,7 +16,7 @@ index a15a4b9..ffcaf04 100644
  static const u8 sText_PkmnThatsEnough[] = _("{B_BUFF1}, that's enough!\nCome back!");
  static const u8 sText_PkmnComeBack[] = _("{B_BUFF1}, come back!");
  static const u8 sText_PkmnOkComeBack[] = _("{B_BUFF1}, OK!\nCome back!");
-@@ -459,6 +461,7 @@ const u8 *const gPokeblockWasTooXStringTable[FLAVOR_COUNT] =
+@@ -459,6 +461,7 @@
  };
  
  static const u8 sText_PlayerUsedItem[] = _("{B_PLAYER_NAME} used\n{B_LAST_ITEM}!");
@@ -26,7 +24,7 @@ index a15a4b9..ffcaf04 100644
  static const u8 sText_WallyUsedItem[] = _("WALLY used\n{B_LAST_ITEM}!");
  static const u8 sText_Trainer1UsedItem[] = _("{B_TRAINER1_CLASS} {B_TRAINER1_NAME}\nused {B_LAST_ITEM}!");
  static const u8 sText_TrainerBlockedBall[] = _("The TRAINER blocked the BALL!");
-@@ -470,6 +473,7 @@ static const u8 sText_ItAppearedCaught[] = _("Aww!\nIt appeared to be caught!");
+@@ -470,6 +473,7 @@
  static const u8 sText_AarghAlmostHadIt[] = _("Aargh!\nAlmost had it!");
  static const u8 sText_ShootSoClose[] = _("Shoot!\nIt was so close, too!");
  static const u8 sText_GotchaPkmnCaughtPlayer[] = _("Gotcha!\n{B_OPPONENT_MON1_NAME} was caught!{WAIT_SE}{PLAY_BGM MUS_CAUGHT}\p");
@@ -34,7 +32,7 @@ index a15a4b9..ffcaf04 100644
  static const u8 sText_GotchaPkmnCaughtWally[] = _("Gotcha!\n{B_OPPONENT_MON1_NAME} was caught!{WAIT_SE}{PLAY_BGM MUS_CAUGHT}{PAUSE 127}");
  static const u8 sText_GiveNicknameCaptured[] = _("Give a nickname to the\ncaptured {B_OPPONENT_MON1_NAME}?");
  static const u8 sText_PkmnSentToPC[] = _("{B_OPPONENT_MON1_NAME} was sent to\n{B_PC_CREATOR_NAME} PC.");
-@@ -2036,7 +2040,9 @@ void BufferStringBattle(u16 stringID)
+@@ -2036,7 +2040,9 @@
          {
              if (gBattleTypeFlags & BATTLE_TYPE_DOUBLE)
              {
@@ -45,7 +43,7 @@ index a15a4b9..ffcaf04 100644
                      stringPtr = sText_InGamePartnerSentOutZGoN;
                  else if (gBattleTypeFlags & BATTLE_TYPE_TWO_OPPONENTS)
                      stringPtr = sText_GoTwoPkmn;
-@@ -2240,7 +2246,23 @@ void BufferStringBattle(u16 stringID)
+@@ -2240,7 +2246,23 @@
          }
          else
          {
@@ -70,7 +68,7 @@ index a15a4b9..ffcaf04 100644
          }
          break;
      }
-@@ -2580,7 +2602,15 @@ u32 BattleStringExpandPlaceholders(const u8 *src, u8 *dst)
+@@ -2580,7 +2602,15 @@
                  toCpy = gLinkPlayers[multiplayerId].name;
                  break;
              case B_TXT_LINK_PARTNER_NAME: // link partner name

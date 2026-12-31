@@ -1,5 +1,3 @@
-diff --git a/src/battle_controller_player.c b/src/battle_controller_player.c
-index 45bf1a1..795c366 100644
 --- a/src/battle_controller_player.c
 +++ b/src/battle_controller_player.c
 @@ -35,6 +35,7 @@
@@ -10,7 +8,7 @@ index 45bf1a1..795c366 100644
  
  static void PlayerHandleGetMonData(void);
  static void PlayerHandleSetMonData(void);
-@@ -197,8 +198,11 @@ void SetControllerToPlayer(void)
+@@ -197,8 +198,11 @@
      gPlayerDpadHoldFrames = 0;
  }
  
@@ -22,7 +20,7 @@ index 45bf1a1..795c366 100644
      gBattlerControllerFuncs[gActiveBattler] = PlayerBufferRunCommand;
      if (gBattleTypeFlags & BATTLE_TYPE_LINK)
      {
-@@ -218,7 +222,10 @@ static void PlayerBufferRunCommand(void)
+@@ -218,7 +222,10 @@
      if (gBattleControllerExecFlags & gBitTable[gActiveBattler])
      {
          if (gBattleBufferA[gActiveBattler][0] < ARRAY_COUNT(sPlayerBufferCommands))
@@ -33,7 +31,7 @@ index 45bf1a1..795c366 100644
          else
              PlayerBufferExecCompleted();
      }
-@@ -2294,7 +2301,7 @@ static void PlayerHandleDrawTrainerPic(void)
+@@ -2294,7 +2301,7 @@
          trainerPicId = gSaveBlock2Ptr->playerGender;
      }
  
@@ -42,7 +40,7 @@ index 45bf1a1..795c366 100644
      {
          if ((GetBattlerPosition(gActiveBattler) & BIT_FLANK) != B_FLANK_LEFT) // Second mon, on the right.
              xPos = 90;
-@@ -2986,7 +2993,7 @@ static void Task_StartSendOutAnim(u8 taskId)
+@@ -2986,7 +2993,7 @@
          u8 savedActiveBattler = gActiveBattler;
  
          gActiveBattler = gTasks[taskId].tBattlerId;

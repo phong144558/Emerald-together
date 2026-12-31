@@ -1,8 +1,6 @@
-diff --git a/src/wild_encounter.c b/src/wild_encounter.c
-index e50855a..dbc868f 100644
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
-@@ -47,6 +47,18 @@ enum {
+@@ -47,6 +47,18 @@
  
  #define HEADER_NONE 0xFFFF
  
@@ -21,7 +19,7 @@ index e50855a..dbc868f 100644
  static u16 FeebasRandom(void);
  static void FeebasSeedRng(u16 seed);
  static bool8 IsWildLevelAllowedByRepel(u8 level);
-@@ -452,6 +464,7 @@ static bool8 TryGenerateWildMon(const struct WildPokemonInfo *wildMonInfo, u8 ar
+@@ -452,6 +464,7 @@
          return FALSE;
  
      CreateWildMon(wildMonInfo->wildPokemon[wildMonIndex].species, level);
@@ -29,7 +27,7 @@ index e50855a..dbc868f 100644
      return TRUE;
  }
  
-@@ -461,6 +474,7 @@ static u16 GenerateFishingWildMon(const struct WildPokemonInfo *wildMonInfo, u8
+@@ -461,6 +474,7 @@
      u8 level = ChooseWildMonLevel(&wildMonInfo->wildPokemon[wildMonIndex]);
  
      CreateWildMon(wildMonInfo->wildPokemon[wildMonIndex].species, level);
@@ -37,7 +35,7 @@ index e50855a..dbc868f 100644
      return wildMonInfo->wildPokemon[wildMonIndex].species;
  }
  
-@@ -965,3 +979,112 @@ static void ApplyCleanseTagEncounterRateMod(u32 *encRate)
+@@ -965,3 +979,112 @@
      if (GetMonData(&gPlayerParty[0], MON_DATA_HELD_ITEM) == ITEM_CLEANSE_TAG)
          *encRate = *encRate * 2 / 3;
  }

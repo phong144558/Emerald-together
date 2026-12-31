@@ -1,5 +1,3 @@
-diff --git a/src/battle_controllers.c b/src/battle_controllers.c
-index 5357f40..a5c7ae1 100644
 --- a/src/battle_controllers.c
 +++ b/src/battle_controllers.c
 @@ -12,6 +12,7 @@
@@ -10,7 +8,7 @@ index 5357f40..a5c7ae1 100644
  
  static EWRAM_DATA u8 sLinkSendTaskId = 0;
  static EWRAM_DATA u8 sLinkReceiveTaskId = 0;
-@@ -95,6 +96,7 @@ void InitBattleControllers(void)
+@@ -95,6 +96,7 @@
          InitSinglePlayerBtlControllers();
  
      SetBattlePartyIds();

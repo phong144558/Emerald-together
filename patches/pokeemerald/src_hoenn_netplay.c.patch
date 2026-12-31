@@ -1,9 +1,6 @@
-diff --git a/src/hoenn_netplay.c b/src/hoenn_netplay.c
-new file mode 100644
-index 0000000..be75de8
---- /dev/null
+--- a/src/hoenn_netplay.c
 +++ b/src/hoenn_netplay.c
-@@ -0,0 +1,1280 @@
+@@ -0,0 +1,1334 @@
 +#include "global.h"
 +#include "battle.h"
 +#include "battle_controllers.h"
@@ -13,6 +10,7 @@ index 0000000..be75de8
 +#include "fieldmap.h"
 +#include "field_player_avatar.h"
 +#include "hoenn_netplay.h"
++#include "hoenn_social.h"
 +#include "item.h"
 +#include "main.h"
 +#include "money.h"
@@ -53,6 +51,21 @@ index 0000000..be75de8
 +static EWRAM_DATA u8 sRemoteObjectIds[HOENN_REMOTE_COUNT] = {0xFF, 0xFF, 0xFF};
 +static EWRAM_DATA u8 sRemoteSpawned[HOENN_REMOTE_COUNT] = {0};
 +static EWRAM_DATA u16 sWaitFrames = 0;
++
++static u16 LocalSpeed(void)
++{
++    u8 speed = gHoennMailbox.localSpeed;
++    if (speed < 1 || speed > 5)
++        return 1;
++    return speed;
++}
++
++// Timeouts are counted in emulated frames. Scale them by the local speed so a
++// 5x game still waits the same wall-clock time as a 1x partner.
++static u16 ScaledWait(u16 framesAt1x)
++{
++    return framesAt1x * LocalSpeed();
++}
 +static EWRAM_DATA u8 sTestBooted = 0;
 +static EWRAM_DATA u8 sCaughtCount = 0;
 +static EWRAM_DATA struct Pokemon sCaughtMons[2] = {0};
@@ -248,23 +261,25 @@ index 0000000..be75de8
 +        return;
 +    }
 +
-+    if (Abs16(dx) + Abs16(dy) != 1)
++    // A partner on a different speed can be several tiles ahead between
++    // mailbox updates. Walk toward that tile instead of respawning, and use
++    // the faster step when the gap is more than one tile so the sprite keeps up.
++    if (Abs16(dx) + Abs16(dy) > 8)
 +    {
 +        DespawnRemote(slot);
 +        SpawnRemote(slot, remote);
 +        return;
 +    }
 +
-+    if (dx > 0)
-+        direction = DIR_EAST;
-+    else if (dx < 0)
-+        direction = DIR_WEST;
-+    else if (dy > 0)
-+        direction = DIR_SOUTH;
++    if (Abs16(dx) >= Abs16(dy))
++        direction = dx > 0 ? DIR_EAST : DIR_WEST;
 +    else
-+        direction = DIR_NORTH;
++        direction = dy > 0 ? DIR_SOUTH : DIR_NORTH;
 +
-+    ObjectEventSetHeldMovement(objectEvent, GetWalkNormalMovementAction(direction));
++    if (Abs16(dx) + Abs16(dy) > 1)
++        ObjectEventSetHeldMovement(objectEvent, GetPlayerRunMovementAction(direction));
++    else
++        ObjectEventSetHeldMovement(objectEvent, GetWalkNormalMovementAction(direction));
 +}
 +
 +static void UpdateRemoteSprites(void)
@@ -294,9 +309,11 @@ index 0000000..be75de8
 +
 +    if (gHoennMailbox.disconnect || gHoennMailbox.peerBusy)
 +        return HOENN_REMOTE_COUNT;
++    // Co-op battles only pull the current FOLLOW partner. An unpartnered
++    // player on the same map battles solo, and a third player cannot join.
 +    for (i = 0; i < HOENN_REMOTE_COUNT; i++)
 +    {
-+        if (PartnerOnSameMap((struct HoennRemote *)&gHoennMailbox.remotes[i]))
++        if (HoennSocial_IsPartnerSlot(i) && PartnerOnSameMap((struct HoennRemote *)&gHoennMailbox.remotes[i]))
 +            return i;
 +    }
 +    return HOENN_REMOTE_COUNT;
@@ -440,7 +457,7 @@ index 0000000..be75de8
 +            BeginCoopBattleNow(HOENN_ROLE_HOST);
 +            return;
 +        }
-+        if (sWaitFrames > 180 || gHoennMailbox.disconnect || gHoennMailbox.peerBusy)
++        if (sWaitFrames > ScaledWait(180) || gHoennMailbox.disconnect || gHoennMailbox.peerBusy)
 +        {
 +            u8 kind = gHoennMailbox.battleKind;
 +            gHoennMailbox.battlePhase = HOENN_BATTLE_NONE;
@@ -993,10 +1010,40 @@ index 0000000..be75de8
 +            }
 +        }
 +    }
++    else if (gHoennMailbox.testCmd == HOENN_TEST_GIVE_TRADE_MON)
++    {
++        u8 nick[POKEMON_NAME_LENGTH + 1];
++        u16 item = ITEM_NONE;
++        u16 species = SPECIES_KADABRA;
++        u8 slot = gPlayerPartyCount;
++
++        gHoennMailbox.testCmd = HOENN_TEST_NONE;
++        if (gHoennMailbox.testArg == 1)
++        {
++            species = SPECIES_ONIX;
++            item = ITEM_METAL_COAT;
++        }
++        else if (gHoennMailbox.testArg == 2)
++        {
++            item = ITEM_EVERSTONE;
++        }
++        if (slot >= PARTY_SIZE)
++            slot = PARTY_SIZE - 1;
++        CreateMon(&gPlayerParty[slot], species, 20, 0, TRUE, 0x22220000 | gHoennMailbox.testArg, OT_ID_PLAYER_ID, 0);
++        nick[0] = CHAR_Z;
++        nick[1] = CHAR_A;
++        nick[2] = CHAR_P;
++        nick[3] = EOS;
++        SetMonData(&gPlayerParty[slot], MON_DATA_NICKNAME, nick);
++        SetMonData(&gPlayerParty[slot], MON_DATA_HELD_ITEM, &item);
++        gPlayerPartyCount = CalculatePlayerPartyCount();
++    }
 +}
 +
 +void HoennNetplay_Tick(void)
 +{
++    if (sizeof(struct HoennMailbox) != 0xA00 || sizeof(struct HoennSocialPeer) != 0xE0)
++        return;
 +    if (sizeof(struct HoennMailbox) > 0x1000)
 +        return;
 +
@@ -1014,11 +1061,13 @@ index 0000000..be75de8
 +        if (!HoennNetplay_RemoteChoiceReady(HOENN_CHOICE_ACTION))
 +        {
 +            sWaitFrames++;
-+            if (sWaitFrames > 3600)
++            if (sWaitFrames > ScaledWait(3600))
 +                gHoennMailbox.disconnect = 1;
 +        }
 +        return;
 +    }
++
++    HoennSocial_Tick();
 +
 +    if (!gMain.inBattle)
 +    {
@@ -1067,6 +1116,8 @@ index 0000000..be75de8
 +{
 +    u8 count;
 +    u8 i;
++
++    HoennSocial_ApplyFriendlyParty();
 +
 +    if (!sCoopBattle)
 +        return;

@@ -1,5 +1,5 @@
 import type { PresenceSnapshot } from "../emerald/ramReader";
-import { base64ToBytes, bytesToBase64, CHOICE_BYTES, PARTY_BYTES, WILD_BYTES, type PeerMailbox } from "../emerald/mailbox";
+import { base64ToBytes, bytesToBase64, CHOICE_BYTES, PARTY_BYTES, TRADE_MON_BYTES, TRAINER_FLAG_BYTES, WILD_BYTES, tokenFor, type PeerMailbox } from "../emerald/mailbox";
 
 export interface PeerInfo {
   id: string;
@@ -28,6 +28,19 @@ export interface MailboxMessage {
   busy: boolean;
   battleKind: number;
   trainerId: number;
+  partnerToken: number;
+  socialSeq: number;
+  socialAction: number;
+  socialTarget: number;
+  socialState: number;
+  tradeSlot: number;
+  tradeReady: number;
+  tradeConfirm: number;
+  followRole: number;
+  friendlyBattle: number;
+  storyBadges: number;
+  tradeMon: Uint8Array;
+  trainerFlags: Uint8Array;
 }
 
 export interface NetHandlers {
@@ -41,6 +54,25 @@ export interface NetHandlers {
 }
 
 const SESSION_KEY = "emerald-together-session";
+const CLIENT_KEY = "emerald-together-client";
+
+export function clientId(): string {
+  try {
+    const existing = localStorage.getItem(CLIENT_KEY) || "";
+    if (/^[a-f0-9]{32}$/.test(existing)) return existing;
+  } catch {
+    /* private mode still gets a per-page id below */
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const id = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  try {
+    localStorage.setItem(CLIENT_KEY, id);
+  } catch {
+    /* ignore */
+  }
+  return id;
+}
 
 export interface Session {
   room: string;
@@ -66,7 +98,7 @@ export function saveSession(session: Session | null): void {
 
 export function socketUrl(): string {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  return `${proto}://${location.host}/ws`;
+  return `${proto}://${location.host}/ws?client=${encodeURIComponent(clientId())}`;
 }
 
 export class GameSocket {
@@ -80,9 +112,13 @@ export class GameSocket {
   constructor(private handlers: NetHandlers) {}
 
   connect(session: Session): void {
-    this.session = session;
+    this.session = { ...session, client: clientId() } as Session & { client: string };
     this.closedByUser = false;
     saveSession(session);
+    if (this.ws && (this.ws.readyState === WebSocket.CONNECTING || this.ws.readyState === WebSocket.OPEN)) {
+      if (this.ws.readyState === WebSocket.OPEN) this.sendJoin();
+      return;
+    }
     this.open();
   }
 
@@ -97,6 +133,11 @@ export class GameSocket {
 
   get connected(): boolean {
     return this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  get active(): boolean {
+    const state = this.ws?.readyState;
+    return state === WebSocket.CONNECTING || state === WebSocket.OPEN;
   }
 
   sendPresence(p: PresenceSnapshot): boolean {
@@ -141,32 +182,57 @@ export class GameSocket {
       busy: message.busy ? 1 : 0,
       kind: message.battleKind,
       tid: message.trainerId,
+      pt: message.partnerToken,
+      sq: message.socialSeq,
+      sa: message.socialAction,
+      st: message.socialTarget,
+      ss: message.socialState,
+      ts: message.tradeSlot,
+      tr: message.tradeReady,
+      tc: message.tradeConfirm,
+      fr: message.followRole,
+      fb: message.friendlyBattle,
+      sb: message.storyBadges,
+      tm: bytesToBase64(message.tradeMon),
+      tf: bytesToBase64(message.trainerFlags),
     });
+  }
+
+  private sendJoin(): void {
+    if (!this.session) return;
+    this.send({ t: "join", ...this.session, client: clientId() });
   }
 
   private open(): void {
     if (!this.session) return;
+    if (this.ws && (this.ws.readyState === WebSocket.CONNECTING || this.ws.readyState === WebSocket.OPEN)) return;
     const ws = new WebSocket(socketUrl());
     this.ws = ws;
-    this.handlers.onStatus(this.retry ? "Reconnecting…" : "Connecting…");
+    this.handlers.onStatus(this.retry ? "Reconnecting..." : "Connecting...");
     ws.addEventListener("open", () => {
+      if (this.ws !== ws) return;
       this.retry = 0;
-      this.handlers.onStatus("Connected. Joining room…");
-      this.send({ t: "join", ...this.session });
+      this.handlers.onStatus("Connecting...");
+      this.sendJoin();
       window.clearInterval(this.pingTimer);
       this.pingTimer = window.setInterval(() => this.send({ t: "ping" }), 25000);
     });
-    ws.addEventListener("message", (event) => this.onMessage(String(event.data)));
+    ws.addEventListener("message", (event) => {
+      if (this.ws !== ws) return;
+      this.onMessage(String(event.data));
+    });
     ws.addEventListener("close", () => {
+      if (this.ws !== ws) return;
       window.clearInterval(this.pingTimer);
+      this.ws = null;
       if (this.closedByUser || !this.session) return;
       this.retry += 1;
       const wait = Math.min(8000, 500 * this.retry);
-      this.handlers.onStatus(`Disconnected. Rejoining in ${Math.round(wait / 1000)}s…`);
+      this.handlers.onStatus("Reconnecting...");
       window.setTimeout(() => this.open(), wait);
     });
     ws.addEventListener("error", () => {
-      this.handlers.onError("WebSocket connection failed. If this is Azure, confirm the app is running and WebSockets are allowed.");
+      this.handlers.onError("Could not connect. Check that the game is still running, then try again.");
     });
   }
 
@@ -191,7 +257,7 @@ export class GameSocket {
         peers: (msg.peers as PeerInfo[]) || [],
         bossExtra: Boolean(msg.bossExtra),
       });
-      this.handlers.onStatus(`In room ${String(msg.room || "")}`);
+      this.handlers.onStatus("Connected");
       return;
     }
     if (msg.t === "peer") {
@@ -225,6 +291,19 @@ export class GameSocket {
         busy: Number(msg.busy) === 1,
         battleKind: Number(msg.kind) || 0,
         trainerId: Number(msg.tid) || 0,
+        partnerToken: Number(msg.pt) || 0,
+        socialSeq: Number(msg.sq) || 0,
+        socialAction: Number(msg.sa) || 0,
+        socialTarget: Number(msg.st) || 0,
+        socialState: Number(msg.ss) || 0,
+        tradeSlot: Number(msg.ts) || 0,
+        tradeReady: Number(msg.tr) || 0,
+        tradeConfirm: Number(msg.tc) || 0,
+        followRole: Number(msg.fr) || 0,
+        friendlyBattle: Number(msg.fb) || 0,
+        storyBadges: Number(msg.sb) || 0,
+        tradeMon: base64ToBytes(String(msg.tm || ""), TRADE_MON_BYTES) ?? new Uint8Array(TRADE_MON_BYTES),
+        trainerFlags: base64ToBytes(String(msg.tf || ""), TRAINER_FLAG_BYTES) ?? new Uint8Array(TRAINER_FLAG_BYTES),
       });
       return;
     }
@@ -251,10 +330,10 @@ export class GameSocket {
       return;
     }
     if (msg.t === "err") {
-      const message = String(msg.msg || "Server error");
+      const message = String(msg.msg || "Something went wrong. Try again.");
       if (msg.code === "missing" && this.session && !this.session.create) {
-        this.handlers.onStatus(message + " Retrying…");
-        window.setTimeout(() => this.send({ t: "join", ...this.session }), 1000);
+        this.handlers.onStatus("Reconnecting...");
+        window.setTimeout(() => this.sendJoin(), 1000);
         return;
       }
       this.handlers.onError(message);
@@ -269,5 +348,5 @@ export class GameSocket {
 }
 
 export function peerFromMailbox(id: string, message: MailboxMessage): PeerMailbox {
-  return { id, ...message };
+  return { id, token: tokenFor(id), ...message };
 }
