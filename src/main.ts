@@ -639,7 +639,7 @@ function loop(now: number): void {
 
   const due = now - lastSendAt >= 16;
   if (localMail?.gameReady && due && net.connected) {
-    const key = `${localMail.mapGroup}:${localMail.mapNum}:${localMail.x}:${localMail.y}:${localMail.facing}:${localMail.phase}:${localMail.role}:${localMail.turn}:${localMail.busy ? 1 : 0}:${localMail.battleKind}:${localMail.trainerId}:${localMail.choice[0]}:${localMail.choice[1]}:${localMail.choice[2]}:${localMail.socialSeq}:${localMail.socialState}:${localMail.tradeReady}:${localMail.followRole}:${localMail.friendlyBattle}:${localMail.partnerToken}:${localMail.storyBadges}`;
+    const key = `${localMail.mapGroup}:${localMail.mapNum}:${localMail.x}:${localMail.y}:${localMail.facing}:${localMail.phase}:${localMail.role}:${localMail.turn}:${localMail.busy ? 1 : 0}:${localMail.battleKind}:${localMail.trainerId}:${localMail.choice[0]}:${localMail.choice[1]}:${localMail.choice[2]}:${localMail.socialSeq}:${localMail.socialState}:${localMail.tradeReady}:${localMail.tradeConfirm}:${localMail.tradeMon[0]}:${localMail.tradeMon[99]}:${localMail.followRole}:${localMail.friendlyBattle}:${localMail.partnerToken}:${localMail.storyBadges}`;
     if (key !== lastSentKey || now - lastPresenceSentAt > 500) {
       if (net.sendMailbox({
         mapGroup: localMail.mapGroup,
@@ -745,6 +745,9 @@ if (perfMode || mailboxDebug) {
       read: () => number[] | null;
       write: (offset: number, bytes: number[]) => boolean;
     };
+    __hoennEwram?: {
+      read: (offset: number, length: number) => number[] | null;
+    };
   };
   if (perfMode) {
     debugWindow.__hoennPerf = () => perfSamples.slice();
@@ -767,6 +770,12 @@ if (perfMode || mailboxDebug) {
       write: (offset, bytes) => host?.writeMailbox((block) => {
         for (let i = 0; i < bytes.length; i++) block[offset + i] = bytes[i] & 0xff;
       }) ?? false,
+    };
+    debugWindow.__hoennEwram = {
+      read: (offset, length) => {
+        const bytes = host?.readEwram(offset, length);
+        return bytes ? [...bytes] : null;
+      },
     };
   }
 }

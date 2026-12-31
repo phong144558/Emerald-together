@@ -68,7 +68,19 @@
          }
          break;
      }
-@@ -2580,7 +2602,15 @@
+@@ -2571,6 +2593,11 @@
+                     GetEreaderTrainerName(text);
+                     toCpy = text;
+                 }
++                else if (HoennSocial_IsFriendlyBattle())
++                {
++                    HoennSocial_CopyFriendlyName(text);
++                    toCpy = text;
++                }
+                 else
+                 {
+                     toCpy = gTrainers[gTrainerBattleOpponent_A].trainerName;
+@@ -2580,7 +2607,15 @@
                  toCpy = gLinkPlayers[multiplayerId].name;
                  break;
              case B_TXT_LINK_PARTNER_NAME: // link partner name

@@ -1,4 +1,4 @@
---- a/include/hoenn_netplay.h
+--- /dev/null
 +++ b/include/hoenn_netplay.h
 @@ -0,0 +1,185 @@
 +#ifndef GUARD_HOENN_NETPLAY_H

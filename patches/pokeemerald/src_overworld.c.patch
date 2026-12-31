@@ -34,7 +34,7 @@
  
  struct CableClubPlayer
  {
-@@ -1529,6 +1542,63 @@
+@@ -1529,6 +1542,65 @@
      return TRUE;
  }
  
@@ -83,6 +83,8 @@
 +        VarSet(VAR_STARTER_MON, (gHoennMailbox.testArg & 1) ? 1 : 0);
 +        SetWarpDestination(MAP_GROUP(MAP_ROUTE103), MAP_NUM(MAP_ROUTE103), WARP_ID_NONE, x, y);
 +    }
++    else if ((gHoennMailbox.testArg >> 1) == 7)
++        SetWarpDestination(MAP_GROUP(MAP_LITTLEROOT_TOWN), MAP_NUM(MAP_LITTLEROOT_TOWN), WARP_ID_NONE, x, y);
 +    else
 +        SetWarpDestination(MAP_GROUP(MAP_ROUTE101), MAP_NUM(MAP_ROUTE101), WARP_ID_NONE, x, y);
 +    WarpIntoMap();

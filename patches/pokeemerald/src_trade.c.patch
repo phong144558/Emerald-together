@@ -1,0 +1,35 @@
+--- a/src/trade.c
++++ b/src/trade.c
+@@ -38,6 +38,7 @@
+ #include "task.h"
+ #include "text.h"
+ #include "text_window.h"
++#include "hoenn_netplay.h"
+ #include "trainer_card.h"
+ #include "trade.h"
+ #include "union_room.h"
+@@ -3333,11 +3334,20 @@
+     u8 name[POKEMON_NAME_BUFFER_SIZE];
+     const struct InGameTrade *ingameTrade;
+ 
+-    if (sTradeAnim->isLinkTrade)
++    if (sTradeAnim->isLinkTrade || gHoennMailbox.socialPad)
+     {
+-        mpId = GetMultiplayerId();
+-        StringCopy(gStringVar1, gLinkPlayers[mpId ^ 1].name);
+-        GetMonData(&gEnemyParty[gSelectedTradeMonPositions[TRADE_PARTNER] % PARTY_SIZE], MON_DATA_NICKNAME, name);
++        // A player trade keeps the in-game evolution path, but the partner is
++        // the other player. gSpecialVar_0x8004 is the party slot, not an NPC trade id.
++        if (sTradeAnim->isLinkTrade)
++        {
++            mpId = GetMultiplayerId();
++            StringCopy(gStringVar1, gLinkPlayers[mpId ^ 1].name);
++        }
++        else
++        {
++            StringCopy(gStringVar1, gLinkPlayers[1].name);
++        }
++        GetMonData(&gEnemyParty[0], MON_DATA_NICKNAME, name);
+         StringCopy_Nickname(gStringVar3, name);
+         GetMonData(&gPlayerParty[gSelectedTradeMonPositions[TRADE_PLAYER]], MON_DATA_NICKNAME, name);
+         StringCopy_Nickname(gStringVar2, name);

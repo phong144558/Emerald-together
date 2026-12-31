@@ -1,6 +1,6 @@
---- a/src/hoenn_netplay.c
+--- /dev/null
 +++ b/src/hoenn_netplay.c
-@@ -0,0 +1,1334 @@
+@@ -0,0 +1,1335 @@
 +#include "global.h"
 +#include "battle.h"
 +#include "battle_controllers.h"
@@ -1072,6 +1072,7 @@
 +    if (!gMain.inBattle)
 +    {
 +        UpdateRemoteSprites();
++        HoennSocial_UpdateNameTags();
 +        PollBattleHandshake();
 +    }
 +}

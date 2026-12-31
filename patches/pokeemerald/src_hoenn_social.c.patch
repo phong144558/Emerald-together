@@ -1,6 +1,6 @@
---- a/src/hoenn_social.c
+--- /dev/null
 +++ b/src/hoenn_social.c
-@@ -0,0 +1,1207 @@
+@@ -0,0 +1,1283 @@
 +#include "global.h"
 +#include "battle.h"
 +#include "battle_setup.h"
@@ -58,6 +58,7 @@
 +    STEP_PICK,
 +    STEP_WAIT_MON,
 +    STEP_SCENE,
++    STEP_WAIT_PEER,
 +    STEP_BATTLE_WAIT,
 +    STEP_YESNO,
 +    STEP_MSG,
@@ -76,11 +77,14 @@
 +static EWRAM_DATA u8 sSceneSawFade = 0;
 +static EWRAM_DATA u8 sPickStarted = 0;
 +static EWRAM_DATA u8 sPickSawFade = 0;
++static EWRAM_DATA u32 sExpectPersonality = 0;
 +static EWRAM_DATA u8 sLastOfferSeq[HOENN_REMOTE_COUNT] = {0};
 +static EWRAM_DATA u8 sNameSprite[HOENN_REMOTE_COUNT] = {0xFF, 0xFF, 0xFF};
 +static EWRAM_DATA u8 sNameTiles[HOENN_REMOTE_COUNT][0x400] = {0};
 +static EWRAM_DATA u8 sFriendly = 0;
 +static EWRAM_DATA u8 sFriendlyStarted = 0;
++static EWRAM_DATA u8 sFriendlyGender = 0;
++static EWRAM_DATA u8 sFriendlyName[PLAYER_NAME_LENGTH + 1] = {0};
 +static EWRAM_DATA struct Pokemon sSavedParty[PARTY_SIZE] = {0};
 +static EWRAM_DATA u8 sSavedCount = 0;
 +static EWRAM_DATA u32 sSavedMoney = 0;
@@ -314,6 +318,7 @@
 +    gHoennMailbox.socialState = HOENN_SOCIAL_IDLE;
 +    gHoennMailbox.tradeReady = 0;
 +    gHoennMailbox.tradeConfirm = 0;
++    gHoennMailbox.socialPad = 0;
 +    gHoennMailbox.friendlyBattle = 0;
 +    sAction = HOENN_SOCIAL_NONE;
 +    sIncoming = 0;
@@ -321,6 +326,7 @@
 +    sSceneSawFade = 0;
 +    sPickStarted = 0;
 +    sPickSawFade = 0;
++    sExpectPersonality = 0;
 +    sFriendlyStarted = 0;
 +}
 +
@@ -376,6 +382,11 @@
 +    gEnemyPartyCount = 1;
 +    gSpecialVar_0x8005 = slot;
 +    sTradeSlot = slot;
++    sExpectPersonality = GetMonData(&gEnemyParty[0], MON_DATA_PERSONALITY);
++    // The other side may clear its offer only after this copy is done.
++    gHoennMailbox.tradeConfirm = 1;
++    // trade.c reads this so the scene names the real partner, not an NPC trade.
++    gHoennMailbox.socialPad = 1;
 +    sSceneStarted = 1;
 +    sSceneSawFade = 0;
 +    sStep = STEP_SCENE;
@@ -394,11 +405,26 @@
 +    sSavedY = gSaveBlock1Ptr->pos.y;
 +}
 +
-+static void StartFriendlyBattle(void)
++static void RememberFriendlyOpponent(u8 slot)
++{
++    u8 i;
++    struct HoennRemote *remote;
++
++    if (slot >= HOENN_REMOTE_COUNT)
++        return;
++    remote = (struct HoennRemote *)&gHoennMailbox.remotes[slot];
++    sFriendlyGender = remote->gender;
++    for (i = 0; i < PLAYER_NAME_LENGTH; i++)
++        sFriendlyName[i] = remote->name[i];
++    sFriendlyName[PLAYER_NAME_LENGTH] = EOS;
++}
++
++static void StartFriendlyBattle(u8 slot)
 +{
 +    u8 i;
 +    u8 count = 0;
 +
++    RememberFriendlyOpponent(slot);
 +    SaveFriendlyState();
 +    ZeroEnemyPartyMons();
 +    for (i = 0; i < PARTY_SIZE; i++)
@@ -420,7 +446,9 @@
 +    LockPlayerFieldControls();
 +    FreezeObjectEvents();
 +    StopPlayerAvatar();
-+    gTrainerBattleOpponent_A = TRAINER_SAWYER_1;
++    // Rival trainer data supplies the Brendan or May battle sprite.
++    // The battle text uses the other player's own name.
++    gTrainerBattleOpponent_A = sFriendlyGender ? TRAINER_MAY_ROUTE_103_TREECKO : TRAINER_BRENDAN_ROUTE_103_TREECKO;
 +    gBattleTypeFlags = BATTLE_TYPE_TRAINER;
 +    BattleSetup_StartFriendlyBattle();
 +    sStep = STEP_DONE;
@@ -584,14 +612,14 @@
 +        {
 +            sPickStarted = 1;
 +            sPickSawFade = 0;
++            // 0xFFFF means the party menu has not written a choice yet.
++            // The fade can finish a frame before that menu takes over, and
++            // this native still runs on that frame.
++            gSpecialVar_0x8004 = 0xFFFF;
 +            ChoosePartyMon();
 +            return FALSE;
 +        }
-+        // ChoosePartyMon fades out, then the party menu replaces the field
-+        // callback. This native only runs again after that menu returns.
-+        if (gPaletteFade.active)
-+            sPickSawFade = 1;
-+        if (!sPickSawFade)
++        if (gSpecialVar_0x8004 == 0xFFFF)
 +            return FALSE;
 +        if (gMain.callback2 != CB2_Overworld || gPaletteFade.active)
 +            return FALSE;
@@ -650,17 +678,42 @@
 +
 +    if (sStep == STEP_SCENE)
 +    {
-+        // DoInGameTradeScene only starts a fade. The script keeps running until
-+        // that fade finishes, so completion is "fade began, then the field returned".
-+        if (gPaletteFade.active)
-+            sSceneSawFade = 1;
-+        if (!sSceneStarted || !sSceneSawFade)
++        // DoInGameTradeScene fades out, then a task switches to the trade
++        // callback. The field can still be current for a frame after the fade,
++        // before any Pokemon has been swapped. TradeMons writes the received
++        // personality into the traded slot, and evolution does not change it.
++        if (!sSceneStarted)
++            return FALSE;
++        if (GetMonData(&gPlayerParty[sTradeSlot], MON_DATA_PERSONALITY) != sExpectPersonality)
 +            return FALSE;
 +        if (gMain.callback2 != CB2_Overworld || gPaletteFade.active)
 +            return FALSE;
-+        ClearSocial();
-+        sStep = STEP_DONE;
-+        return TRUE;
++        sStep = STEP_WAIT_PEER;
++        sWait = 0;
++        return FALSE;
++    }
++
++    if (sStep == STEP_WAIT_PEER)
++    {
++        // Keep the offered Pokemon published until the partner has copied it.
++        slot = SlotForToken(gHoennMailbox.socialTarget != 0 ? gHoennMailbox.socialTarget : gHoennMailbox.partnerToken);
++        if (sIncoming)
++            slot = SlotForToken(sOfferToken);
++        sWait++;
++        if (slot == HOENN_REMOTE_COUNT || sWait > ScaledWait(3600))
++        {
++            ClearSocial();
++            sStep = STEP_DONE;
++            return TRUE;
++        }
++        peer = PeerAt(slot);
++        if (peer->tradeConfirm || peer->state == HOENN_SOCIAL_IDLE)
++        {
++            ClearSocial();
++            sStep = STEP_DONE;
++            return TRUE;
++        }
++        return FALSE;
 +    }
 +
 +    if (sStep == STEP_BATTLE_WAIT)
@@ -676,7 +729,7 @@
 +        if (peer->friendlyBattle && gHoennMailbox.peerPartyCount > 0)
 +        {
 +            CloseWindows();
-+            StartFriendlyBattle();
++            StartFriendlyBattle(slot);
 +            return FALSE;
 +        }
 +        return FALSE;
@@ -1026,6 +1079,15 @@
 +    return sFriendly;
 +}
 +
++void HoennSocial_CopyFriendlyName(u8 *dst)
++{
++    u8 i;
++
++    for (i = 0; i < PLAYER_NAME_LENGTH; i++)
++        dst[i] = sFriendlyName[i];
++    dst[PLAYER_NAME_LENGTH] = EOS;
++}
++
 +void HoennSocial_FinishFriendlyBattle(void)
 +{
 +    u8 i;
@@ -1157,6 +1219,9 @@
 +void HoennSocial_UpdateNameTags(void)
 +{
 +    u8 slot;
++    u8 i;
++    u8 name[8];
++    u16 tile;
 +    struct SpriteSheet sheet;
 +
 +    if (gMain.inBattle || gSaveBlock1Ptr == NULL || gSaveBlock2Ptr == NULL)
@@ -1173,21 +1238,35 @@
 +         || gHoennMailbox.remotes[slot].mapGroup != gSaveBlock1Ptr->location.mapGroup
 +         || gHoennMailbox.remotes[slot].mapNum != gSaveBlock1Ptr->location.mapNum)
 +        {
-+            if (sNameSprite[slot] != 0xFF)
-+            {
++            if (sNameSprite[slot] < MAX_SPRITES && gSprites[sNameSprite[slot]].inUse
++             && gSprites[sNameSprite[slot]].callback == SpriteCB_NameTag)
 +                DestroySprite(&gSprites[sNameSprite[slot]]);
-+                sNameSprite[slot] = 0xFF;
-+            }
++            if (GetSpriteTileStartByTag(TAG_NAME + slot) != 0xFFFF)
++                FreeSpriteTilesByTag(TAG_NAME + slot);
++            sNameSprite[slot] = 0xFF;
 +            continue;
 +        }
 +
-+        DrawName(slot, (const u8 *)gHoennMailbox.remotes[slot].name);
-+        if (sNameSprite[slot] == 0xFF || !gSprites[sNameSprite[slot]].inUse)
++        for (i = 0; i < 8; i++)
++            name[i] = gHoennMailbox.remotes[slot].name[i];
++        DrawName(slot, name);
++
++        // Load the sheet once. Reloading a tag that is already allocated leaks
++        // sprite-tile ranges, and a full range table writes past its end.
++        if (GetSpriteTileStartByTag(TAG_NAME + slot) == 0xFFFF)
 +        {
 +            sheet.data = sNameTiles[slot];
 +            sheet.size = 0x400;
 +            sheet.tag = TAG_NAME + slot;
 +            LoadSpriteSheet(&sheet);
++        }
++        tile = GetSpriteTileStartByTag(TAG_NAME + slot);
++        if (tile == 0xFFFF || tile + 32 > 1024)
++            continue;
++
++        if (sNameSprite[slot] >= MAX_SPRITES || !gSprites[sNameSprite[slot]].inUse
++         || gSprites[sNameSprite[slot]].callback != SpriteCB_NameTag)
++        {
 +            sNameTemplates[slot].tileTag = TAG_NAME + slot;
 +            sNameTemplates[slot].paletteTag = TAG_NAME_PAL;
 +            sNameTemplates[slot].oam = &sNameOam;
@@ -1195,16 +1274,13 @@
 +            sNameTemplates[slot].images = NULL;
 +            sNameTemplates[slot].affineAnims = gDummySpriteAffineAnimTable;
 +            sNameTemplates[slot].callback = SpriteCB_NameTag;
-+            sNameSprite[slot] = CreateSprite(&sNameTemplates[slot], 0, 0, 0);
-+            if (sNameSprite[slot] != MAX_SPRITES)
++            sNameSprite[slot] = CreateSprite(&sNameTemplates[slot], 120, 40, 0);
++            if (sNameSprite[slot] < MAX_SPRITES)
++            {
 +                gSprites[sNameSprite[slot]].data[0] = slot;
-+            else
-+                sNameSprite[slot] = 0xFF;
++                SpriteCB_NameTag(&gSprites[sNameSprite[slot]]);
++            }
 +        }
-+        else
-+        {
-+            u16 tile = gSprites[sNameSprite[slot]].oam.tileNum;
-+            RequestSpriteCopy(sNameTiles[slot], (void *)(OBJ_VRAM0 + tile * 32), 0x400);
-+        }
++        RequestSpriteCopy(sNameTiles[slot], (void *)(OBJ_VRAM0 + tile * 32), 0x400);
 +    }
 +}

@@ -62,6 +62,12 @@ export class MgbaHost {
   }
 
   /** Read the mailbox from live EWRAM. Falls back to a savestate if the heap view is unavailable. */
+  readEwram(offset: number, length: number): Uint8Array | null {
+    const live = this.liveEwram();
+    if (!live || offset < 0 || length < 0 || offset + length > live.length) return null;
+    return live.slice(offset, offset + length);
+  }
+
   readMailbox(): Uint8Array | null {
     if (!this.core || !this.running) return null;
     const live = this.liveEwram();
@@ -86,9 +92,10 @@ export class MgbaHost {
     if (!this.core || !this.running) return false;
     const live = this.liveEwram();
     if (live) {
-      const block = live.slice(MAILBOX_EWRAM_OFFSET, MAILBOX_EWRAM_OFFSET + MAILBOX_SIZE);
+      // Mutate the live bytes directly. Copying the mailbox out and writing it
+      // back can erase a trade flag the ROM published between the copy and the write.
+      const block = live.subarray(MAILBOX_EWRAM_OFFSET, MAILBOX_EWRAM_OFFSET + MAILBOX_SIZE);
       mutator(block);
-      live.set(block, MAILBOX_EWRAM_OFFSET);
       return true;
     }
     try {

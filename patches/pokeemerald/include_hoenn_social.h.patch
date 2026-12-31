@@ -1,6 +1,6 @@
---- a/include/hoenn_social.h
+--- /dev/null
 +++ b/include/hoenn_social.h
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,62 @@
 +#ifndef GUARD_HOENN_SOCIAL_H
 +#define GUARD_HOENN_SOCIAL_H
 +
@@ -49,6 +49,7 @@
 +bool8 HoennSocial_IsPartnerSlot(u8 slot);
 +bool8 HoennSocial_HasPartner(void);
 +bool8 HoennSocial_IsFriendlyBattle(void);
++void HoennSocial_CopyFriendlyName(u8 *dst);
 +void HoennSocial_FinishFriendlyBattle(void);
 +void HoennSocial_ApplyFriendlyParty(void);
 +void HoennSocial_PublishStory(void);
