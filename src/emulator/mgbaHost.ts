@@ -1,12 +1,17 @@
 import { MgbaCore, instantiateMgbaWasm } from "@nostplay/mgba-core";
-import { EWRAM_BASE, MGBA_EWRAM_OFFSET, SavestateMemory } from "../emerald/memory";
+import { EWRAM_BASE, EWRAM_SIZE, MGBA_EWRAM_OFFSET, SavestateMemory } from "../emerald/memory";
 import { MAILBOX_ADDR, MAILBOX_SIZE } from "../emerald/mailbox";
+
+const MAILBOX_EWRAM_OFFSET = MAILBOX_ADDR - EWRAM_BASE;
+const PROBE_OFFSET = MAILBOX_EWRAM_OFFSET + 0x60f;
 
 export class MgbaHost {
   readonly memory = new SavestateMemory();
   private core: MgbaCore | null = null;
   private audioCtx: AudioContext | null = null;
   private nextAudioTime = 0;
+  private ewramBase = -1;
+  private ewramBuffer: ArrayBuffer | null = null;
   running = false;
 
   constructor(private canvas: HTMLCanvasElement) {}
@@ -34,6 +39,8 @@ export class MgbaHost {
       }
     }
     this.running = true;
+    this.ewramBase = -1;
+    this.ewramBuffer = null;
   }
 
   frame(inputMask: number): void {
@@ -52,13 +59,15 @@ export class MgbaHost {
     }
   }
 
-  /** Read the mailbox from a fresh savestate. */
+  /** Read the mailbox from live EWRAM. Falls back to a savestate if the heap view is unavailable. */
   readMailbox(): Uint8Array | null {
     if (!this.core || !this.running) return null;
+    const live = this.liveEwram();
+    if (live) return live.slice(MAILBOX_EWRAM_OFFSET, MAILBOX_EWRAM_OFFSET + MAILBOX_SIZE);
     try {
       const state = this.core.saveState();
       this.memory.loadState(state);
-      const start = MGBA_EWRAM_OFFSET + (MAILBOX_ADDR - EWRAM_BASE);
+      const start = MGBA_EWRAM_OFFSET + MAILBOX_EWRAM_OFFSET;
       return state.slice(start, start + MAILBOX_SIZE);
     } catch {
       return null;
@@ -66,15 +75,23 @@ export class MgbaHost {
   }
 
   /**
-   * Write mailbox bytes by patching the current savestate and restoring it.
-   * The packaged mGBA core has no bus-write export; restore is the write path.
-   * Only the mailbox window is changed. The game reads those bytes on the next frame.
+   * Write mailbox bytes into live EWRAM. The packaged core has no bus-write
+   * export, so the previous path restored a whole savestate every frame.
+   * Direct writes leave the running machine alone. Savestate restore remains
+   * the fallback when the live EWRAM view cannot be found.
    */
   writeMailbox(mutator: (block: Uint8Array) => void): boolean {
     if (!this.core || !this.running) return false;
+    const live = this.liveEwram();
+    if (live) {
+      const block = live.slice(MAILBOX_EWRAM_OFFSET, MAILBOX_EWRAM_OFFSET + MAILBOX_SIZE);
+      mutator(block);
+      live.set(block, MAILBOX_EWRAM_OFFSET);
+      return true;
+    }
     try {
       const state = this.core.saveState();
-      const start = MGBA_EWRAM_OFFSET + (MAILBOX_ADDR - EWRAM_BASE);
+      const start = MGBA_EWRAM_OFFSET + MAILBOX_EWRAM_OFFSET;
       const block = state.slice(start, start + MAILBOX_SIZE);
       mutator(block);
       state.set(block, start);
@@ -82,6 +99,67 @@ export class MgbaHost {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  private wasmMemory(): WebAssembly.Memory | null {
+    const wasm = (this.core as unknown as { wasm?: { memory?: WebAssembly.Memory } } | null)?.wasm;
+    return wasm?.memory ?? null;
+  }
+
+  private liveEwram(): Uint8Array | null {
+    const memory = this.wasmMemory();
+    if (!memory) return null;
+    if (this.ewramBase < 0 || this.ewramBuffer !== memory.buffer) this.locateEwram();
+    if (this.ewramBase < 0 || this.ewramBuffer !== memory.buffer) return null;
+    return new Uint8Array(memory.buffer, this.ewramBase, EWRAM_SIZE);
+  }
+
+  /**
+   * mGBA keeps several EWRAM copies in the WASM heap. Only one is the running
+   * game. A savestate refreshes the copies, so the live copy is the one whose
+   * probe byte shows up in the next snapshot.
+   */
+  private locateEwram(): void {
+    this.ewramBase = -1;
+    this.ewramBuffer = null;
+    const memory = this.wasmMemory();
+    if (!this.core || !memory) return;
+    try {
+      const state = this.core.saveState();
+      const ewram = state.subarray(MGBA_EWRAM_OFFSET, MGBA_EWRAM_OFFSET + EWRAM_SIZE);
+      const needleAt = distinctiveWindow(ewram);
+      // Right after reset, EWRAM is still zeroes. A zero needle matches most of
+      // the WASM heap and freezes the page. Try again after the game has run.
+      if (needleAt < 0) return;
+      const heap = new Uint8Array(memory.buffer);
+      const needle = ewram.subarray(needleAt, needleAt + 32);
+      for (let at = 0; at <= heap.length - EWRAM_SIZE; ) {
+        const found = indexOfBytes(heap, needle, at);
+        if (found < 0) break;
+        at = found + 1;
+        const ewramAt = found - needleAt;
+        if (ewramAt < 0 || ewramAt + EWRAM_SIZE > heap.length) continue;
+        if (!sameBytes(heap, ewramAt, ewram)) continue;
+        const probeAt = ewramAt + PROBE_OFFSET;
+        const original = heap[probeAt];
+        const flipped = original ^ 0xff;
+        heap[probeAt] = flipped;
+        const probed = this.core.saveState();
+        const seen = probed[MGBA_EWRAM_OFFSET + PROBE_OFFSET] === flipped;
+        heap[probeAt] = original;
+        if (!seen) continue;
+        // saveState copied live EWRAM back over the copies. Restore the probe
+        // in the live game too, in case this candidate was the live region.
+        const live = new Uint8Array(memory.buffer);
+        live[probeAt] = original;
+        this.ewramBase = ewramAt;
+        this.ewramBuffer = memory.buffer;
+        return;
+      }
+    } catch {
+      this.ewramBase = -1;
+      this.ewramBuffer = null;
     }
   }
 
@@ -140,4 +218,36 @@ export class MgbaHost {
     node.start(this.nextAudioTime);
     this.nextAudioTime += buffer.duration;
   }
+}
+
+function distinctiveWindow(ewram: Uint8Array): number {
+  for (let at = 0; at + 32 <= ewram.length; at += 16) {
+    let nonzero = 0;
+    for (let i = 0; i < 32; i++) if (ewram[at + i] !== 0) nonzero++;
+    if (nonzero >= 8) return at;
+  }
+  return -1;
+}
+
+function indexOfBytes(heap: Uint8Array, needle: Uint8Array, from: number): number {
+  const last = heap.length - needle.length;
+  for (let i = from; i <= last; i++) {
+    if (heap[i] !== needle[0]) continue;
+    let matched = true;
+    for (let j = 1; j < needle.length; j++) {
+      if (heap[i + j] !== needle[j]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return i;
+  }
+  return -1;
+}
+
+function sameBytes(heap: Uint8Array, at: number, bytes: Uint8Array): boolean {
+  for (let i = 0; i < bytes.length; i++) {
+    if (heap[at + i] !== bytes[i]) return false;
+  }
+  return true;
 }

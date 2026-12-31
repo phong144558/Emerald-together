@@ -1,5 +1,5 @@
 diff --git a/src/battle_main.c b/src/battle_main.c
-index 11fc168..51d30bc 100644
+index 11fc168..e695211 100644
 --- a/src/battle_main.c
 +++ b/src/battle_main.c
 @@ -56,10 +56,12 @@
@@ -53,7 +53,18 @@ index 11fc168..51d30bc 100644
          Random();
  
      SetGpuReg(REG_OFFSET_BG0HOFS, gBattle_BG0_X);
-@@ -3425,7 +3436,8 @@ static void BattleIntroDrawTrainersOrMonsSprites(void)
+@@ -3109,6 +3120,10 @@ static void BattleStartClearSetData(void)
+     gBattleScripting.animTargetsHit = 0;
+     gLeveledUpInBattle = 0;
+     gAbsentBattlerFlags = 0;
++    if (HoennNetplay_IsCoopBattle()
++     && (gBattleTypeFlags & BATTLE_TYPE_DOUBLE)
++     && GetMonData(&gEnemyParty[1], MON_DATA_SPECIES) == SPECIES_NONE)
++        gAbsentBattlerFlags |= (1 << B_BATTLER_3);
+     gBattleStruct->runTries = 0;
+     gBattleStruct->safariGoNearCounter = 0;
+     gBattleStruct->safariPkblThrowCounter = 0;
+@@ -3425,7 +3440,8 @@ static void BattleIntroDrawTrainersOrMonsSprites(void)
              gBattleMons[gActiveBattler].status2 = 0;
          }
  
@@ -63,7 +74,7 @@ index 11fc168..51d30bc 100644
          {
              BtlController_EmitDrawTrainerPic(B_COMM_TO_CONTROLLER);
              MarkBattlerForControllerExec(gActiveBattler);
-@@ -3802,7 +3814,7 @@ static void BattleIntroPlayer1SendsOutMonAnimation(void)
+@@ -3802,7 +3818,7 @@ static void BattleIntroPlayer1SendsOutMonAnimation(void)
          {
              BtlController_EmitIntroTrainerBallThrow(B_COMM_TO_CONTROLLER);
              MarkBattlerForControllerExec(gActiveBattler);
@@ -72,7 +83,7 @@ index 11fc168..51d30bc 100644
              {
                  gBattleMainFunc = BattleIntroPlayer2SendsOutMonAnimation;
                  return;
-@@ -3902,6 +3914,7 @@ static void TryDoEventsBeforeFirstTurn(void)
+@@ -3902,6 +3918,7 @@ static void TryDoEventsBeforeFirstTurn(void)
      SpecialStatusesClear();
      *(&gBattleStruct->absentBattlerFlags) = gAbsentBattlerFlags;
      BattlePutTextOnWindow(gText_EmptyString3, B_WIN_MSG);
@@ -80,7 +91,7 @@ index 11fc168..51d30bc 100644
      gBattleMainFunc = HandleTurnActionSelectionState;
      ResetSentPokesToOpponentValue();
  
-@@ -4009,6 +4022,7 @@ void BattleTurnPassed(void)
+@@ -4009,6 +4026,7 @@ void BattleTurnPassed(void)
  
      *(&gBattleStruct->absentBattlerFlags) = gAbsentBattlerFlags;
      BattlePutTextOnWindow(gText_EmptyString3, B_WIN_MSG);
@@ -88,7 +99,7 @@ index 11fc168..51d30bc 100644
      gBattleMainFunc = HandleTurnActionSelectionState;
      gRandomTurnNumber = Random();
  
-@@ -4538,6 +4552,7 @@ static void HandleTurnActionSelectionState(void)
+@@ -4538,6 +4556,7 @@ static void HandleTurnActionSelectionState(void)
      if (gBattleCommunication[ACTIONS_CONFIRMED_COUNT] == gBattlersCount)
      {
          RecordedBattle_CheckMovesetChanges(B_RECORD_MODE_RECORDING);

@@ -15,9 +15,10 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - run: npm prune --omit=dev
       - run: npm run check:same-origin
-      - run: zip -r deploy.zip package.json package-lock.json server dist node_modules
+      - run: npx esbuild server/index.mjs --bundle --platform=node --format=esm --outfile=/tmp/hoenn-server.mjs --banner:js="import { createRequire } from 'module'; const require = createRequire(import.meta.url);"
+      - run: rm -rf server && mkdir server && mv /tmp/hoenn-server.mjs server/index.mjs
+      - run: zip -r deploy.zip package.json dist server/index.mjs
       - uses: azure/login@v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
@@ -29,5 +30,5 @@ jobs:
           az webapp config set \
             --resource-group "${{ secrets.AZURE_RESOURCE_GROUP }}" \
             --name "${{ secrets.AZURE_WEBAPP_NAME }}" \
-            --startup-file "npm start" \
+            --startup-file "node server/index.mjs" \
             --web-sockets-enabled true

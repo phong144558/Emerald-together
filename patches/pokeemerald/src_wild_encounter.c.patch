@@ -1,11 +1,88 @@
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
-index e50855a..2f02bf9 100644
+index e50855a..dbc868f 100644
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
-@@ -965,3 +965,68 @@ static void ApplyCleanseTagEncounterRateMod(u32 *encRate)
+@@ -47,6 +47,18 @@ enum {
+ 
+ #define HEADER_NONE 0xFFFF
+ 
++static EWRAM_DATA u8 sLastWildArea = WILD_AREA_LAND;
++
++void HoennNetplay_NoteWildArea(u8 area)
++{
++    sLastWildArea = area;
++}
++
++u8 HoennNetplay_LastWildArea(void)
++{
++    return sLastWildArea;
++}
++
+ static u16 FeebasRandom(void);
+ static void FeebasSeedRng(u16 seed);
+ static bool8 IsWildLevelAllowedByRepel(u8 level);
+@@ -452,6 +464,7 @@ static bool8 TryGenerateWildMon(const struct WildPokemonInfo *wildMonInfo, u8 ar
+         return FALSE;
+ 
+     CreateWildMon(wildMonInfo->wildPokemon[wildMonIndex].species, level);
++    HoennNetplay_NoteWildArea(area);
+     return TRUE;
+ }
+ 
+@@ -461,6 +474,7 @@ static u16 GenerateFishingWildMon(const struct WildPokemonInfo *wildMonInfo, u8
+     u8 level = ChooseWildMonLevel(&wildMonInfo->wildPokemon[wildMonIndex]);
+ 
+     CreateWildMon(wildMonInfo->wildPokemon[wildMonIndex].species, level);
++    HoennNetplay_NoteWildArea(WILD_AREA_FISHING);
+     return wildMonInfo->wildPokemon[wildMonIndex].species;
+ }
+ 
+@@ -965,3 +979,112 @@ static void ApplyCleanseTagEncounterRateMod(u32 *encRate)
      if (GetMonData(&gPlayerParty[0], MON_DATA_HELD_ITEM) == ITEM_CLEANSE_TAG)
          *encRate = *encRate * 2 / 3;
  }
++
++bool8 HoennNetplay_StartAreaEncounter(u8 area, u8 rod)
++{
++    u16 headerId = GetCurrentMapWildMonHeaderId();
++    const struct WildPokemonInfo *info = NULL;
++    u8 tries;
++
++    if (headerId == HEADER_NONE)
++        return FALSE;
++
++    if (area == WILD_AREA_FISHING)
++    {
++        if (gWildMonHeaders[headerId].fishingMonsInfo == NULL)
++            return FALSE;
++        FishingWildEncounter(rod);
++        return TRUE;
++    }
++
++    if (area == WILD_AREA_ROCKS)
++    {
++        if (gWildMonHeaders[headerId].rockSmashMonsInfo == NULL)
++            return FALSE;
++        for (tries = 0; tries < 40; tries++)
++        {
++            RockSmashWildEncounter();
++            if (gSpecialVar_Result == TRUE)
++                return TRUE;
++        }
++        return FALSE;
++    }
++
++    if (area == WILD_AREA_WATER)
++        info = gWildMonHeaders[headerId].waterMonsInfo;
++    else
++        info = gWildMonHeaders[headerId].landMonsInfo;
++    if (info == NULL)
++        return FALSE;
++    if (!TryGenerateWildMon(info, area, 0))
++        return FALSE;
++    BattleSetup_StartWildBattle();
++    return TRUE;
++}
 +
 +bool8 HoennNetplay_MapHasWildEncounters(void)
 +{
@@ -28,27 +105,29 @@ index e50855a..2f02bf9 100644
 +    u8 level;
 +    u16 species;
 +
++    // The second wild mon must come from the same encounter table as the first.
++    // A surf, fishing, or Rock Smash fight on a map that also has land encounters
++    // would otherwise pull the second mon from the land table.
 +    if (headerId != HEADER_NONE)
 +    {
-+        if (gWildMonHeaders[headerId].landMonsInfo != NULL)
++        switch (HoennNetplay_LastWildArea())
 +        {
-+            info = gWildMonHeaders[headerId].landMonsInfo;
-+            slots = NUM_LAND_MONS_ENCOUNTER_SLOTS;
-+        }
-+        else if (gWildMonHeaders[headerId].waterMonsInfo != NULL)
-+        {
++        case WILD_AREA_WATER:
 +            info = gWildMonHeaders[headerId].waterMonsInfo;
 +            slots = NUM_WATER_MONS_ENCOUNTER_SLOTS;
-+        }
-+        else if (gWildMonHeaders[headerId].fishingMonsInfo != NULL)
-+        {
++            break;
++        case WILD_AREA_FISHING:
 +            info = gWildMonHeaders[headerId].fishingMonsInfo;
 +            slots = NUM_FISHING_MONS_ENCOUNTER_SLOTS;
-+        }
-+        else if (gWildMonHeaders[headerId].rockSmashMonsInfo != NULL)
-+        {
++            break;
++        case WILD_AREA_ROCKS:
 +            info = gWildMonHeaders[headerId].rockSmashMonsInfo;
 +            slots = NUM_ROCK_SMASH_MONS_ENCOUNTER_SLOTS;
++            break;
++        default:
++            info = gWildMonHeaders[headerId].landMonsInfo;
++            slots = NUM_LAND_MONS_ENCOUNTER_SLOTS;
++            break;
 +        }
 +    }
 +

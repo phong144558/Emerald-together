@@ -21,6 +21,8 @@ import { downloadBytes, idbGet, idbSet } from "./storage/idb";
 const params = new URLSearchParams(location.search);
 const mockMode = params.has("mock");
 const debugOverlay = params.get("debugOverlay") === "1";
+const perfMode = params.get("perf") === "1";
+const mailboxDebug = params.get("mailboxDebug") === "1";
 const SCALE = 3;
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
@@ -345,6 +347,7 @@ function syncMailbox(): void {
 
 let lastFrame = performance.now();
 let accumulator = 0;
+const perfSamples: { syncMs: number; frameMs: number; totalMs: number }[] = [];
 function loop(now: number): void {
   const dt = Math.min(100, now - lastFrame);
   lastFrame = now;
@@ -354,8 +357,19 @@ function loop(now: number): void {
   while (accumulator >= 1000 / 60) {
     if (mock) mock.step(mask);
     else {
+      const syncStart = perfMode ? performance.now() : 0;
       syncMailbox();
+      const frameStart = perfMode ? performance.now() : 0;
       host?.frame(mask);
+      if (perfMode) {
+        const frameEnd = performance.now();
+        perfSamples.push({
+          syncMs: frameStart - syncStart,
+          frameMs: frameEnd - frameStart,
+          totalMs: frameEnd - syncStart,
+        });
+        if (perfSamples.length > 600) perfSamples.shift();
+      }
     }
     accumulator -= 1000 / 60;
   }
@@ -427,6 +441,28 @@ if (existing) {
   (document.querySelector("#pass") as HTMLInputElement).value = existing.pass;
   (document.querySelector("#room") as HTMLInputElement).value = existing.room;
   net.connect(existing);
+}
+
+if (perfMode || mailboxDebug) {
+  const debugWindow = window as Window & {
+    __hoennPerf?: () => { syncMs: number; frameMs: number; totalMs: number }[];
+    __hoennMailbox?: {
+      read: () => number[] | null;
+      write: (offset: number, bytes: number[]) => boolean;
+    };
+  };
+  if (perfMode) debugWindow.__hoennPerf = () => perfSamples.slice();
+  if (mailboxDebug) {
+    debugWindow.__hoennMailbox = {
+      read: () => {
+        const block = host?.readMailbox();
+        return block ? [...block] : null;
+      },
+      write: (offset, bytes) => host?.writeMailbox((block) => {
+        for (let i = 0; i < bytes.length; i++) block[offset + i] = bytes[i] & 0xff;
+      }) ?? false,
+    };
+  }
 }
 
 bootEmulator().catch((err) => {

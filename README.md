@@ -12,7 +12,7 @@ This repository does not contain a Pokemon ROM, a GBA BIOS, or Nintendo assets. 
 - A Pokemon Emerald US ROM (`BPEE`) that you provide locally
 - A current Chrome, Edge, or Firefox
 
-The emulator core is `@nostplay/mgba-core` 1.0.3 (mGBA 0.11.1, HLE BIOS, no BIOS file required). The page reads and writes the patched game's EWRAM mailbox by editing a savestate and restoring it. The game itself draws remote players and runs co-op battles.
+The emulator core is `@nostplay/mgba-core` 1.0.3 (mGBA 0.11.1, HLE BIOS, no BIOS file required). The page reads and writes the patched game's EWRAM mailbox in the emulator's live memory. The game itself draws remote players and runs co-op battles.
 
 ## Local run
 
@@ -93,19 +93,19 @@ Clients send a ping about every 25 seconds, and the server sends WebSocket pings
 
 ### Zip deploy with the Azure CLI
 
-Build locally so the F1 instance does not spend its CPU quota on `vite build`.
+Build locally so the F1 instance does not spend its CPU quota on `vite build`. Bundle the server so the zip does not need `node_modules` at runtime.
 
 ```bash
 npm install
 npm run build
-npm prune --omit=dev
+npx esbuild server/index.mjs --bundle --platform=node --format=esm --outfile=server/index.mjs --banner:js="import { createRequire } from 'module'; const require = createRequire(import.meta.url);"
 
-# Zip the files Azure should run, including production node_modules.
+# Zip the production client, the bundled server, and package.json.
 # The running app must not npm-install or download anything.
-zip -r ../emerald-together.zip \
-  package.json package-lock.json server dist node_modules \
-  -x "*.gba" -x "*.sav"
+zip -r ../hoenn-together-azure.zip dist server/index.mjs package.json
+```
 
+```bash
 az group create --name <resource-group> --location <region>
 
 az appservice plan create \
@@ -123,7 +123,7 @@ az webapp create \
 az webapp config set \
   --resource-group <resource-group> \
   --name <app-name> \
-  --startup-file "npm start" \
+  --startup-file "node server/index.mjs" \
   --web-sockets-enabled true
 
 az webapp config appsettings set \
@@ -134,11 +134,11 @@ az webapp config appsettings set \
 az webapp deploy \
   --resource-group <resource-group> \
   --name <app-name> \
-  --src-path ../emerald-together.zip \
+  --src-path ../hoenn-together-azure.zip \
   --type zip
 ```
 
-`npm start` runs `node server/index.mjs` and listens on `process.env.PORT`.
+`node server/index.mjs` serves `dist/` and listens on `process.env.PORT`.
 
 Linux App Service does not use `web.config`. That file is included only for a Windows App Service deploy, where it sets the Node handler. On Linux, the startup command above is what matters.
 

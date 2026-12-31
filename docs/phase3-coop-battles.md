@@ -47,11 +47,25 @@ The room host can turn on **Bosses get one extra Pokemon in co-op** when creatin
 
 Both games reseed the battle RNG from the shared seed and the turn number. Each turn, both games wait for the partner's chosen action before continuing.
 
-If the partner disconnects during a battle, the remaining game waits up to 3600 frames for a choice, then supplies a default move so the battle can finish. If the partner never answers the battle offer, the triggering player falls back to a solo battle after 180 frames.
+If the partner disconnects during a battle, the browser sets the disconnect byte. The remaining game then supplies a default action, move, item cancel, or switch so the battle can finish. A reconnecting player who was frozen mid-battle can finish that same fight alone. If the partner never answers the battle offer, the triggering player falls back to a solo battle after 180 frames.
+
+The browser writes the mailbox into the emulator's live EWRAM. It does not restore a savestate on every frame.
+
+## What was checked on two emulators
+
+These checks used a ROM built from this patch. Both screens were captured separately.
+
+- Co-op wild doubles from Surf and the Old Rod on Route 104, a land encounter in Granite Cave, and Rock Smash on Route 111. Both games entered the same double battle.
+- Co-op trainer battles against May, Brendan, an Aqua grunt, Archie, Sidney, and Wallace. The rival, Aqua, Elite Four, and Champion intros were started by trainer id on Route 101. The Route 103 rival fight and the Rustboro Gym fight were started by talking to the NPC.
+- A co-op loss whiteouts both players, halves each game's money, and returns both players to the last heal spot.
+- A mid-battle disconnect lets the remaining player finish. The frozen player's party count and money stay the same, and that player can finish the battle after the disconnect byte is set.
+- With the boss extra-Pokemon setting on, Roxanne's party in the Rustboro Gym is four Pokemon, and both players receive the badge.
+- After the Route 103 rival win, the player who started the fight runs the rival dialogue and the rival leaves. The pulled partner receives the rival flags. After Roxanne, both players are back in the gym with the badge.
+
+Two browser clients also loaded a clean retail-matching ROM, applied this patch in the page, joined one room, showed the other player on Route 101, and entered the same co-op wild double battle.
 
 ## Limits
 
 - Roamer battles and Battle Pike wild battles use separate battle starts and stay solo.
-- Surf, fishing, cave, rival, Aqua, Magma, Elite Four, and Champion fights use the same code path as the verified Route 101, Route 102, and Rustboro Gym cases. Those specific story fights were not each run on two emulators.
-- Disconnect mid-battle, a double whiteout, and the boss extra-Pokemon setting were not run as two-emulator framebuffer checks.
 - The automated tests in this repository do not load a commercial ROM.
+- Mid-fight text can be one message apart between the two screens. The fights that were run to completion ended on both screens.

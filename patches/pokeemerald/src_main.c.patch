@@ -1,5 +1,5 @@
 diff --git a/src/main.c b/src/main.c
-index 2a47ec5..34532aa 100644
+index 2a47ec5..f824d00 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -24,6 +24,7 @@
@@ -19,3 +19,16 @@ index 2a47ec5..34532aa 100644
      if (gMain.callback1)
          gMain.callback1();
  
+@@ -362,7 +365,11 @@ static void VBlankIntr(void)
+     m4aSoundMain();
+     TryReceiveLinkBattleData();
+ 
+-    if (!gMain.inBattle || !(gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_RECORDED)))
++    // Link battles skip the per-frame RNG stir so both machines stay in sync.
++    // Co-op battles need the same rule: each screen can spend a different number
++    // of frames on text and animation.
++    if ((!gMain.inBattle || !(gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_RECORDED)))
++     && !HoennNetplay_IsCoopBattle())
+         Random();
+ 
+     UpdateWirelessStatusIndicatorSprite();

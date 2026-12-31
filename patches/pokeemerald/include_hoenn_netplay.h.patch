@@ -1,9 +1,9 @@
 diff --git a/include/hoenn_netplay.h b/include/hoenn_netplay.h
 new file mode 100644
-index 0000000..d46394a
+index 0000000..b910757
 --- /dev/null
 +++ b/include/hoenn_netplay.h
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,162 @@
 +#ifndef GUARD_HOENN_NETPLAY_H
 +#define GUARD_HOENN_NETPLAY_H
 +
@@ -38,6 +38,12 @@ index 0000000..d46394a
 +#define HOENN_TEST_FORCE_TRAINER 3
 +#define HOENN_TEST_GIVE_MASTER 4
 +#define HOENN_TEST_BOOST_PARTY 5
++#define HOENN_TEST_START_ENCOUNTER 6
++#define HOENN_TEST_PREP_SCENE 7
++#define HOENN_TEST_SET_MONEY 8
++#define HOENN_TEST_WEAKEN_PARTY 9
++#define HOENN_TEST_DROP_ENEMY_HP 10
++#define HOENN_TEST_FAINT_PLAYERS 11
 +
 +#define HOENN_KIND_WILD 0
 +#define HOENN_KIND_TRAINER 1
@@ -119,7 +125,8 @@ index 0000000..d46394a
 +    /*0x605*/ u8 peerBusy;
 +    /*0x606*/ u8 localBadges;
 +    /*0x607*/ u8 pulled;
-+    /*0x608*/ u8 pad1[8];
++    /*0x608*/ u32 localMoney;
++    /*0x60C*/ u8 pad1[4];
 +} __attribute__((packed));
 +
 +// Volatile: the browser client writes this block between frames.
