@@ -64,6 +64,23 @@ button, .file {
 }
 .file { display: inline-flex; }
 .file input { display: none; }
+.rom-drop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: #101612;
+}
+.rom-drop p { color: var(--muted); font-size: 0.9rem; }
+.rom-drop-active {
+  border-color: var(--accent);
+  background: #243328;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.rom-drop-active p { color: var(--ink); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
 label.check { flex-direction: row; align-items: center; gap: 8px; }
 label.check input { width: auto; }

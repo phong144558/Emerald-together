@@ -22,7 +22,7 @@ import { InputState } from "./input";
 import { MockEmerald } from "./mock/mockEmerald";
 import { GameSocket, loadSession, peerFromMailbox, type MailboxMessage, type PeerInfo } from "./net/socket";
 import { PresenceOverlay, renderPlayerList, type PlayerCard, type RemotePlayer } from "./overlay";
-import { inspectGbaRom, sha256Hex } from "./rom";
+import { inspectGbaRom, selectRomFile, sha256Hex } from "./rom";
 import { downloadBytes, idbGet, idbSet } from "./storage/idb";
 
 const params = new URLSearchParams(location.search);
@@ -65,7 +65,10 @@ app.innerHTML = `
       <section>
         <h2>Your game</h2>
         <p class="muted">Load your Pokemon Emerald (USA/Europe) ROM.</p>
-        <label class="file">Choose ROM<input id="rom" type="file" accept=".gba,application/octet-stream" /></label>
+        <div id="romDrop" class="rom-drop">
+          <p>Drop your Pokemon Emerald .gba file here, or choose a file</p>
+          <label class="file">Choose a file<input id="rom" type="file" accept=".gba,application/octet-stream" /></label>
+        </div>
         <p id="romStatus" class="muted">Your ROM stays in this browser.</p>
         <div class="row">
           <button id="exportSave" type="button">Export save</button>
@@ -150,6 +153,7 @@ let romSha1 = "";
 let romTitle = "";
 let romGameCode = "";
 let romPatched = false;
+let romReady = false;
 let partnerGone = false;
 let roomBossExtra = false;
 let currentRoom = "";
@@ -433,6 +437,7 @@ async function startRom(bytes: Uint8Array, fromCache: boolean): Promise<void> {
     await host.boot();
   }
   host.loadRom(playBytes, save);
+  romReady = true;
   romStatus.textContent = fromCache
     ? "Pokemon Emerald is ready. Your last game was restored."
     : "Pokemon Emerald is ready.";
@@ -442,11 +447,82 @@ async function startRom(bytes: Uint8Array, fromCache: boolean): Promise<void> {
   }
 }
 
-document.querySelector("#rom")!.addEventListener("change", async (event) => {
-  const file = (event.target as HTMLInputElement).files?.[0];
-  if (!file) return;
-  const bytes = new Uint8Array(await file.arrayBuffer());
+const romInput = document.querySelector<HTMLInputElement>("#rom")!;
+const romDrop = document.querySelector<HTMLElement>("#romDrop")!;
+let windowDragDepth = 0;
+
+function isFileDrag(event: DragEvent): boolean {
+  return Boolean(event.dataTransfer?.types && [...event.dataTransfer.types].includes("Files"));
+}
+
+function setRomDropActive(active: boolean): void {
+  romDrop.classList.toggle("rom-drop-active", active);
+}
+
+function preventBrowserFileOpen(event: DragEvent): void {
+  if (!isFileDrag(event)) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+}
+
+async function loadRomFiles(files: FileList | File[] | null | undefined): Promise<void> {
+  const picked = selectRomFile(files);
+  if (!picked.ok) {
+    romStatus.textContent = picked.reason;
+    return;
+  }
+  const bytes = new Uint8Array(await picked.file.arrayBuffer());
   await startRom(bytes, false);
+}
+
+romInput.addEventListener("change", async (event) => {
+  const input = event.target as HTMLInputElement;
+  await loadRomFiles(input.files);
+  input.value = "";
+});
+
+romDrop.addEventListener("dragenter", (event) => {
+  preventBrowserFileOpen(event);
+  if (isFileDrag(event)) setRomDropActive(true);
+});
+romDrop.addEventListener("dragover", (event) => {
+  preventBrowserFileOpen(event);
+  if (isFileDrag(event)) setRomDropActive(true);
+});
+romDrop.addEventListener("dragleave", (event) => {
+  if (event.relatedTarget instanceof Node && romDrop.contains(event.relatedTarget)) return;
+  if (!romReady && windowDragDepth > 0) return;
+  setRomDropActive(false);
+});
+romDrop.addEventListener("drop", (event) => {
+  preventBrowserFileOpen(event);
+  windowDragDepth = 0;
+  setRomDropActive(false);
+  void loadRomFiles(event.dataTransfer?.files);
+});
+
+window.addEventListener("dragenter", (event) => {
+  preventBrowserFileOpen(event);
+  if (!isFileDrag(event) || romReady) return;
+  windowDragDepth += 1;
+  setRomDropActive(true);
+});
+window.addEventListener("dragover", (event) => {
+  preventBrowserFileOpen(event);
+  if (isFileDrag(event) && !romReady) setRomDropActive(true);
+});
+window.addEventListener("dragleave", (event) => {
+  if (!isFileDrag(event) || romReady) return;
+  windowDragDepth = Math.max(0, windowDragDepth - 1);
+  if (windowDragDepth === 0) setRomDropActive(false);
+});
+window.addEventListener("drop", (event) => {
+  preventBrowserFileOpen(event);
+  windowDragDepth = 0;
+  setRomDropActive(false);
+  if (romReady) return;
+  if (event.target instanceof Node && romDrop.contains(event.target)) return;
+  void loadRomFiles(event.dataTransfer?.files);
 });
 
 document.querySelector("#exportSave")!.addEventListener("click", async () => {
