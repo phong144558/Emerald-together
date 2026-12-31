@@ -1,0 +1,204 @@
+--- a/src/battle_script_commands.c
++++ b/src/battle_script_commands.c
+@@ -13,6 +13,7 @@
+ #include "text.h"
+ #include "sound.h"
+ #include "pokedex.h"
++#include "hoenn_netplay.h"
+ #include "recorded_battle.h"
+ #include "window.h"
+ #include "reshow_battle_screen.h"
+@@ -53,6 +54,7 @@
+ #include "constants/trainers.h"
+ 
+ extern const u8 *const gBattleScriptsForMoveEffects[];
++extern const u8 BattleScript_GiveCaughtMonEnd[];
+ 
+ #define DEFENDER_IS_PROTECTED ((gProtectStructs[gBattlerTarget].protected) && (gBattleMoves[gCurrentMove].flags & FLAG_PROTECT_AFFECTED))
+ 
+@@ -3375,7 +3377,7 @@
+                         gBattleMoveDamage += gExpShareExp;
+                     if (holdEffect == HOLD_EFFECT_LUCKY_EGG)
+                         gBattleMoveDamage = (gBattleMoveDamage * 150) / 100;
+-                    if (gBattleTypeFlags & BATTLE_TYPE_TRAINER)
++                    if ((gBattleTypeFlags & BATTLE_TYPE_TRAINER) || HoennNetplay_IsCoopTrainerBattle())
+                         gBattleMoveDamage = (gBattleMoveDamage * 150) / 100;
+ 
+                     if (IsTradedMon(&gPlayerParty[gBattleStruct->expGetterMonId]))
+@@ -5623,7 +5625,7 @@
+ 
+         if (gBattleTypeFlags & BATTLE_TYPE_TWO_OPPONENTS)
+             moneyReward = 4 * lastMonLevel * gBattleStruct->moneyMultiplier * gTrainerMoneyTable[i].value;
+-        else if (gBattleTypeFlags & BATTLE_TYPE_DOUBLE)
++        else if ((gBattleTypeFlags & BATTLE_TYPE_DOUBLE) && !HoennNetplay_IsCoopBattle())
+             moneyReward = 4 * lastMonLevel * gBattleStruct->moneyMultiplier * 2 * gTrainerMoneyTable[i].value;
+         else
+             moneyReward = 4 * lastMonLevel * gBattleStruct->moneyMultiplier * gTrainerMoneyTable[i].value;
+@@ -5632,12 +5634,55 @@
+     return moneyReward;
+ }
+ 
++void HoennNetplay_AwardCoopTrainerMoney(void)
++{
++    u16 trainerId = gTrainerBattleOpponent_A;
++    u32 i = 0;
++    u32 lastMonLevel = 0;
++    u32 multiplier = 1;
++    u32 moneyReward;
++
++    if (trainerId == TRAINER_NONE || trainerId >= TRAINERS_COUNT || trainerId == TRAINER_SECRET_BASE)
++        return;
++
++    switch (gTrainers[trainerId].partyFlags)
++    {
++    case 0:
++        lastMonLevel = gTrainers[trainerId].party.NoItemDefaultMoves[gTrainers[trainerId].partySize - 1].lvl;
++        break;
++    case F_TRAINER_PARTY_CUSTOM_MOVESET:
++        lastMonLevel = gTrainers[trainerId].party.NoItemCustomMoves[gTrainers[trainerId].partySize - 1].lvl;
++        break;
++    case F_TRAINER_PARTY_HELD_ITEM:
++        lastMonLevel = gTrainers[trainerId].party.ItemDefaultMoves[gTrainers[trainerId].partySize - 1].lvl;
++        break;
++    default:
++        lastMonLevel = gTrainers[trainerId].party.ItemCustomMoves[gTrainers[trainerId].partySize - 1].lvl;
++        break;
++    }
++
++    for (; gTrainerMoneyTable[i].classId != 0xFF; i++)
++    {
++        if (gTrainerMoneyTable[i].classId == gTrainers[trainerId].trainerClass)
++            break;
++    }
++    if (gTrainerMoneyTable[i].classId == 0xFF || lastMonLevel == 0)
++        return;
++
++    // Battle resources may already be gone here, so only trust a sane Amulet Coin multiplier.
++    if (gBattleStruct != NULL && (gBattleStruct->moneyMultiplier == 1 || gBattleStruct->moneyMultiplier == 2))
++        multiplier = gBattleStruct->moneyMultiplier;
++
++    moneyReward = (4 * lastMonLevel * multiplier * gTrainerMoneyTable[i].value) / 2;
++    AddMoney(&gSaveBlock1Ptr->money, moneyReward);
++}
++
+ static void Cmd_getmoneyreward(void)
+ {
+     u32 moneyReward = GetTrainerMoneyToGive(gTrainerBattleOpponent_A);
+     if (gBattleTypeFlags & BATTLE_TYPE_TWO_OPPONENTS)
+         moneyReward += GetTrainerMoneyToGive(gTrainerBattleOpponent_B);
+-
++    moneyReward = HoennNetplay_SplitMoney(moneyReward);
+     AddMoney(&gSaveBlock1Ptr->money, moneyReward);
+     PREPARE_WORD_NUMBER_BUFFER(gBattleTextBuff1, 5, moneyReward);
+ 
+@@ -9911,6 +9956,18 @@
+ 
+     gActiveBattler = gBattlerAttacker;
+     gBattlerTarget = BATTLE_OPPOSITE(gBattlerAttacker);
++    // A co-op wild battle can leave only the other wild slot standing.
++    // The ball has to hit that remaining Pokemon, not the empty opposite slot.
++    if (HoennNetplay_IsCoopBattle()
++     && !(gBattleTypeFlags & BATTLE_TYPE_TRAINER)
++     && (gBattleMons[gBattlerTarget].hp == 0 || (gAbsentBattlerFlags & gBitTable[gBattlerTarget])))
++    {
++        u8 other = BATTLE_PARTNER(gBattlerTarget);
++        if (other < gBattlersCount
++         && gBattleMons[other].hp != 0
++         && !(gAbsentBattlerFlags & gBitTable[other]))
++            gBattlerTarget = other;
++    }
+ 
+     if (gBattleTypeFlags & BATTLE_TYPE_TRAINER)
+     {
+@@ -10013,7 +10070,7 @@
+             gBattlescriptCurrInstr = BattleScript_SuccessBallThrow;
+             SetMonData(&gEnemyParty[gBattlerPartyIndexes[gBattlerTarget]], MON_DATA_POKEBALL, &gLastUsedItem);
+ 
+-            if (CalculatePlayerPartyCount() == PARTY_SIZE)
++            if ((HoennNetplay_IsCoopBattle() ? HoennNetplay_SavedPartyCount() : CalculatePlayerPartyCount()) == PARTY_SIZE)
+                 gBattleCommunication[MULTISTRING_CHOOSER] = 0;
+             else
+                 gBattleCommunication[MULTISTRING_CHOOSER] = 1;
+@@ -10038,7 +10095,7 @@
+                 gBattlescriptCurrInstr = BattleScript_SuccessBallThrow;
+                 SetMonData(&gEnemyParty[gBattlerPartyIndexes[gBattlerTarget]], MON_DATA_POKEBALL, &gLastUsedItem);
+ 
+-                if (CalculatePlayerPartyCount() == PARTY_SIZE)
++                if ((HoennNetplay_IsCoopBattle() ? HoennNetplay_SavedPartyCount() : CalculatePlayerPartyCount()) == PARTY_SIZE)
+                     gBattleCommunication[MULTISTRING_CHOOSER] = 0;
+                 else
+                     gBattleCommunication[MULTISTRING_CHOOSER] = 1;
+@@ -10054,7 +10111,26 @@
+ 
+ static void Cmd_givecaughtmon(void)
+ {
+-    if (GiveMonToPlayer(&gEnemyParty[gBattlerPartyIndexes[BATTLE_OPPOSITE(gBattlerAttacker)]]) != MON_GIVEN_TO_PARTY)
++    // A double battle can catch either wild slot. The opposite battler is only
++    // correct when the throw targeted the mon across from the attacker.
++    u8 caughtBattler = HoennNetplay_IsCoopBattle() ? gBattlerTarget : BATTLE_OPPOSITE(gBattlerAttacker);
++    struct Pokemon *caughtMon = &gEnemyParty[gBattlerPartyIndexes[caughtBattler]];
++
++    // The co-op party is a temporary six-slot layout. Giving the mon now can
++    // send it to the PC, and the post-battle restore would then give it again.
++    // Record it for the thrower and place it only after the real party is back.
++    if (HoennNetplay_IsCoopBattle())
++    {
++        HoennNetplay_NoteCaughtMon(caughtMon);
++        gBattleResults.caughtMonSpecies = GetMonData(caughtMon, MON_DATA_SPECIES, NULL);
++        GetMonData(caughtMon, MON_DATA_NICKNAME, gBattleResults.caughtMonNick);
++        gBattleResults.caughtMonBall = GetMonData(caughtMon, MON_DATA_POKEBALL, NULL);
++        HoennNetplay_ContinueAfterCatch();
++        gBattlescriptCurrInstr++;
++        return;
++    }
++
++    if (GiveMonToPlayer(caughtMon) != MON_GIVEN_TO_PARTY)
+     {
+         if (!ShouldShowBoxWasFullMessage())
+         {
+@@ -10084,8 +10160,19 @@
+ 
+ static void Cmd_trysetcaughtmondexflags(void)
+ {
+-    u16 species = GetMonData(&gEnemyParty[0], MON_DATA_SPECIES, NULL);
+-    u32 personality = GetMonData(&gEnemyParty[0], MON_DATA_PERSONALITY, NULL);
++    u16 species = HoennNetplay_IsCoopBattle() ? HoennNetplay_CaughtSpecies() : GetMonData(&gEnemyParty[0], MON_DATA_SPECIES, NULL);
++    u32 personality = HoennNetplay_IsCoopBattle() ? HoennNetplay_CaughtPersonality() : GetMonData(&gEnemyParty[0], MON_DATA_PERSONALITY, NULL);
++
++    if (HoennNetplay_IsCoopBattle())
++    {
++        // The dex screen and nickname prompt wait for local input and would
++        // desync the two games. Record the dex flags, then give the caught mon.
++        if (!GetSetPokedexFlag(SpeciesToNationalPokedexNum(species), FLAG_GET_CAUGHT))
++            HandleSetPokedexFlag(SpeciesToNationalPokedexNum(species), FLAG_SET_CAUGHT, personality);
++        GetSetPokedexFlag(SpeciesToNationalPokedexNum(species), FLAG_SET_SEEN);
++        gBattlescriptCurrInstr = BattleScript_GiveCaughtMonEnd;
++        return;
++    }
+ 
+     if (GetSetPokedexFlag(SpeciesToNationalPokedexNum(species), FLAG_GET_CAUGHT))
+     {
+@@ -10100,7 +10187,7 @@
+ 
+ static void Cmd_displaydexinfo(void)
+ {
+-    u16 species = GetMonData(&gEnemyParty[0], MON_DATA_SPECIES, NULL);
++    u16 species = HoennNetplay_IsCoopBattle() ? HoennNetplay_CaughtSpecies() : GetMonData(&gEnemyParty[0], MON_DATA_SPECIES, NULL);
+ 
+     switch (gBattleCommunication[0])
+     {
+@@ -10219,6 +10306,14 @@
+ 
+ static void Cmd_trygivecaughtmonnick(void)
+ {
++    // Both games run this prompt from local input. Skipping it keeps the two
++    // catch scripts in lockstep. The thrower can nickname the mon from the party.
++    if (HoennNetplay_IsCoopBattle())
++    {
++        gBattlescriptCurrInstr = T1_READ_PTR(gBattlescriptCurrInstr + 1);
++        return;
++    }
++
+     switch (gBattleCommunication[MULTIUSE_STATE])
+     {
+     case 0:

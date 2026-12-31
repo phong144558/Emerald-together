@@ -1,0 +1,188 @@
+--- /dev/null
++++ b/include/hoenn_netplay.h
+@@ -0,0 +1,185 @@
++#ifndef GUARD_HOENN_NETPLAY_H
++#define GUARD_HOENN_NETPLAY_H
++
++#include "pokemon.h"
++#include "hoenn_social.h"
++
++// Fixed EWRAM mailbox. The browser client reads and writes this block.
++// Vanilla Emerald EWRAM ends near 0x0203CF64, so this reservation stays clear
++// of the game's own ewram_data.
++#define HOENN_MAILBOX_ADDR 0x0203F000
++#define HOENN_MAILBOX_MAGIC 0x484F454E // 'HOEN'
++#define HOENN_MAILBOX_VERSION 3
++
++#define HOENN_REMOTE_COUNT 3
++#define HOENN_LOCALID_BASE 241
++
++#define HOENN_BATTLE_NONE 0
++#define HOENN_BATTLE_OFFER 1
++#define HOENN_BATTLE_READY 2
++#define HOENN_BATTLE_ACTIVE 3
++#define HOENN_BATTLE_DONE 4
++
++#define HOENN_ROLE_NONE 0
++#define HOENN_ROLE_HOST 1
++#define HOENN_ROLE_GUEST 2
++
++#define HOENN_CHOICE_ACTION 1
++#define HOENN_CHOICE_DETAIL 2
++
++#define HOENN_TEST_NONE 0
++#define HOENN_TEST_BOOT_FIELD 1
++#define HOENN_TEST_FORCE_WILD 2
++#define HOENN_TEST_FORCE_TRAINER 3
++#define HOENN_TEST_GIVE_MASTER 4
++#define HOENN_TEST_BOOST_PARTY 5
++#define HOENN_TEST_START_ENCOUNTER 6
++#define HOENN_TEST_PREP_SCENE 7
++#define HOENN_TEST_SET_MONEY 8
++#define HOENN_TEST_WEAKEN_PARTY 9
++#define HOENN_TEST_DROP_ENEMY_HP 10
++#define HOENN_TEST_FAINT_PLAYERS 11
++#define HOENN_TEST_GIVE_TRADE_MON 12
++
++#define HOENN_KIND_WILD 0
++#define HOENN_KIND_TRAINER 1
++
++#define HOENN_SETTING_BOSS_EXTRA 1
++
++struct HoennRemote
++{
++    u8 active;
++    u8 mapGroup;
++    u8 mapNum;
++    u8 facing;
++    u8 gender;
++    u8 inBattle;
++    s16 x;
++    s16 y;
++    u8 name[8];
++} __attribute__((packed));
++
++struct HoennChoice
++{
++    u8 ready;
++    u8 action;
++    u8 stage;
++    u8 turn;
++    u16 param;
++    u16 pad;
++} __attribute__((packed));
++
++struct HoennMailbox
++{
++    /*0x000*/ u32 magic;
++    /*0x004*/ u16 version;
++    /*0x006*/ u8 clientReady;
++    /*0x007*/ u8 remoteCount;
++    /*0x008*/ struct HoennRemote remotes[HOENN_REMOTE_COUNT];
++    /*0x03E*/ u8 pad0[2];
++
++    /*0x040*/ u8 gameReady;
++    /*0x041*/ u8 localMapGroup;
++    /*0x042*/ u8 localMapNum;
++    /*0x043*/ u8 localFacing;
++    /*0x044*/ u8 localGender;
++    /*0x045*/ u8 localInBattle;
++    /*0x046*/ u8 localInOverworld;
++    /*0x047*/ u8 localPartyCount;
++    /*0x048*/ s16 localX;
++    /*0x04A*/ s16 localY;
++    /*0x04C*/ u8 localName[8];
++    /*0x054*/ struct Pokemon localParty[PARTY_SIZE];
++
++    /*0x2AC*/ u8 battlePhase;
++    /*0x2AD*/ u8 battleRole;
++    /*0x2AE*/ u8 peerBattlePhase;
++    /*0x2AF*/ u8 disconnect;
++    /*0x2B0*/ u32 battleSeed;
++    /*0x2B4*/ u16 battleTurn;
++    /*0x2B6*/ u8 peerPartyCount;
++    /*0x2B7*/ u8 caughtByLocal;
++    /*0x2B8*/ struct Pokemon wildMons[2];
++    /*0x380*/ struct Pokemon peerParty[PARTY_SIZE];
++
++    /*0x5D8*/ struct HoennChoice localChoice;
++    /*0x5E0*/ struct HoennChoice remoteChoice;
++
++    /*0x5E8*/ u8 testCmd;
++    /*0x5E9*/ u8 testArg;
++    /*0x5EA*/ s16 testX;
++    /*0x5EC*/ s16 testY;
++    /*0x5EE*/ u16 debugHp[4];
++    /*0x5F6*/ u16 debugSpecies[4];
++    /*0x5FE*/ u8 battleStarted;
++    /*0x5FF*/ u8 localBusy;
++
++    /*0x600*/ u8 battleKind;
++    /*0x601*/ u8 battleOutcome;
++    /*0x602*/ u16 trainerId;
++    /*0x604*/ u8 settings;
++    /*0x605*/ u8 peerBusy;
++    /*0x606*/ u8 localBadges;
++    /*0x607*/ u8 pulled;
++    /*0x608*/ u32 localMoney;
++    /*0x60C*/ u8 localSpeed;
++    /*0x60D*/ u8 pad1[3];
++
++    /*0x610*/ u16 localToken;
++    /*0x612*/ u16 partnerToken;
++    /*0x614*/ u8 socialSeq;
++    /*0x615*/ u8 socialAction;
++    /*0x616*/ u16 socialTarget;
++    /*0x618*/ u8 socialState;
++    /*0x619*/ u8 tradeSlot;
++    /*0x61A*/ u8 tradeReady;
++    /*0x61B*/ u8 tradeConfirm;
++    /*0x61C*/ u8 followRole;
++    /*0x61D*/ u8 friendlyBattle;
++    /*0x61E*/ u8 storyBadges;
++    /*0x61F*/ u8 socialPad;
++    /*0x620*/ u8 tradeMon[100];
++    /*0x684*/ u8 trainerFlags[HOENN_TRAINER_FLAG_BYTES];
++    /*0x6F0*/ u16 remoteToken[HOENN_REMOTE_COUNT];
++    /*0x6F6*/ u16 remoteTokenPad;
++    /*0x6F8*/ struct HoennSocialPeer peerSocial[HOENN_REMOTE_COUNT];
++    /*0x998*/ u8 socialTail[0x68];
++} __attribute__((packed));
++
++// Volatile: the browser client writes this block between frames.
++#define gHoennMailbox (*(volatile struct HoennMailbox *)HOENN_MAILBOX_ADDR)
++
++void HoennNetplay_Tick(void);
++bool8 HoennNetplay_IsCoopBattle(void);
++bool8 HoennNetplay_IsCoopTrainerBattle(void);
++void HoennNetplay_AwardCoopTrainerMoney(void);
++bool8 HoennNetplay_TryBeginCoopWild(void);
++bool8 HoennNetplay_TryBeginCoopTrainer(void);
++void HoennNetplay_PrepareCoopParties(void);
++void HoennNetplay_FinishCoopBattle(void);
++void HoennNetplay_OnWildBattleEnded(void);
++void HoennNetplay_OnTrainerBattleEnded(void);
++void HoennNetplay_OnBattleInit(void);
++bool8 HoennNetplay_PulledPartner(void);
++u32 HoennNetplay_SplitMoney(u32 money);
++void HoennNetplay_NoteCaughtMon(struct Pokemon *mon);
++bool8 HoennNetplay_ContinueAfterCatch(void);
++u8 HoennNetplay_RemoteBackPicId(void);
++void HoennNetplay_CopyRemoteName(u8 *dst);
++u8 HoennNetplay_SavedPartyCount(void);
++u16 HoennNetplay_CaughtSpecies(void);
++u32 HoennNetplay_CaughtPersonality(void);
++void HoennNetplay_AdjustBattleControllers(void);
++void HoennNetplay_CaptureLocalChoice(u8 battler, u8 command);
++bool8 HoennNetplay_RemoteChoiceReady(u8 stage);
++void HoennNetplay_ApplyRemoteAction(void);
++void HoennNetplay_ApplyRemoteMove(void);
++void HoennNetplay_ApplyRemoteItem(void);
++void HoennNetplay_ApplyRemoteSwitch(void);
++void HoennNetplay_OnTurnStart(void);
++void HoennNetplay_OnTurnResolved(void);
++bool8 HoennNetplay_LocalBattlerThrew(void);
++void HoennNetplay_BootTestField(s16 x, s16 y);
++u8 HoennNetplay_LocalBattler(void);
++
++#endif // GUARD_HOENN_NETPLAY_H

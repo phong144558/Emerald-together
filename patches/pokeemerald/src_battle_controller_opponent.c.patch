@@ -1,0 +1,86 @@
+--- a/src/battle_controller_opponent.c
++++ b/src/battle_controller_opponent.c
+@@ -225,7 +225,9 @@
+     bool8 healthboxAnimDone = FALSE;
+     bool8 twoMons;
+ 
+-    if (!IsDoubleBattle() || ((IsDoubleBattle() && (gBattleTypeFlags & BATTLE_TYPE_MULTI)) || (gBattleTypeFlags & BATTLE_TYPE_TWO_OPPONENTS)))
++    if (!IsDoubleBattle()
++     || ((IsDoubleBattle() && (gBattleTypeFlags & BATTLE_TYPE_MULTI)) || (gBattleTypeFlags & BATTLE_TYPE_TWO_OPPONENTS))
++     || (gAbsentBattlerFlags & gBitTable[BATTLE_PARTNER(gActiveBattler)]))
+     {
+         if (gSprites[gHealthboxSpriteIds[gActiveBattler]].callback == SpriteCallbackDummy)
+             healthboxAnimDone = TRUE;
+@@ -294,6 +296,15 @@
+     bool32 bgmRestored = FALSE;
+     bool32 battlerAnimsDone = FALSE;
+ 
++    if (gAbsentBattlerFlags & gBitTable[gActiveBattler])
++    {
++        SetHealthboxSpriteInvisible(gHealthboxSpriteIds[gActiveBattler]);
++        gBattleSpritesDataPtr->healthBoxesData[gActiveBattler].finishedShinyMonAnim = TRUE;
++        gBattleSpritesDataPtr->healthBoxesData[gActiveBattler].triedShinyMonAnim = TRUE;
++        OpponentBufferExecCompleted();
++        return;
++    }
++
+     if (!gBattleSpritesDataPtr->healthBoxesData[gActiveBattler].triedShinyMonAnim
+      && !gBattleSpritesDataPtr->healthBoxesData[gActiveBattler].ballAnimActive
+      && !gBattleSpritesDataPtr->healthBoxesData[gActiveBattler].finishedShinyMonAnim)
+@@ -311,12 +322,17 @@
+     {
+         if (!gBattleSpritesDataPtr->healthBoxesData[gActiveBattler].healthboxSlideInStarted)
+         {
+-            if (IsDoubleBattle() && !(gBattleTypeFlags & BATTLE_TYPE_MULTI))
++            if (IsDoubleBattle() && !(gBattleTypeFlags & BATTLE_TYPE_MULTI)
++             && !(gAbsentBattlerFlags & gBitTable[BATTLE_PARTNER(gActiveBattler)]))
+             {
+                 UpdateHealthboxAttribute(gHealthboxSpriteIds[BATTLE_PARTNER(gActiveBattler)], &gEnemyParty[gBattlerPartyIndexes[BATTLE_PARTNER(gActiveBattler)]], HEALTHBOX_ALL);
+                 StartHealthboxSlideIn(BATTLE_PARTNER(gActiveBattler));
+                 SetHealthboxSpriteVisible(gHealthboxSpriteIds[BATTLE_PARTNER(gActiveBattler)]);
+             }
++            else if (IsDoubleBattle() && (gAbsentBattlerFlags & gBitTable[BATTLE_PARTNER(gActiveBattler)]))
++            {
++                SetHealthboxSpriteInvisible(gHealthboxSpriteIds[BATTLE_PARTNER(gActiveBattler)]);
++            }
+             UpdateHealthboxAttribute(gHealthboxSpriteIds[gActiveBattler], &gEnemyParty[gBattlerPartyIndexes[gActiveBattler]], HEALTHBOX_ALL);
+             StartHealthboxSlideIn(gActiveBattler);
+             SetHealthboxSpriteVisible(gHealthboxSpriteIds[gActiveBattler]);
+@@ -345,7 +361,8 @@
+         bgmRestored = TRUE;
+     }
+ 
+-    if (!IsDoubleBattle() || (IsDoubleBattle() && (gBattleTypeFlags & BATTLE_TYPE_MULTI)))
++    if (!IsDoubleBattle() || (IsDoubleBattle() && (gBattleTypeFlags & BATTLE_TYPE_MULTI))
++     || (gAbsentBattlerFlags & gBitTable[BATTLE_PARTNER(gActiveBattler)]))
+     {
+         if (gSprites[gBattleControllerData[gActiveBattler]].callback == SpriteCallbackDummy
+             && gSprites[gBattlerSpriteIds[gActiveBattler]].callback == SpriteCallbackDummy)
+@@ -366,7 +383,8 @@
+ 
+     if (bgmRestored && battlerAnimsDone)
+     {
+-        if (IsDoubleBattle() && !(gBattleTypeFlags & BATTLE_TYPE_MULTI))
++        if (IsDoubleBattle() && !(gBattleTypeFlags & BATTLE_TYPE_MULTI)
++         && !(gAbsentBattlerFlags & gBitTable[BATTLE_PARTNER(gActiveBattler)]))
+         {
+             DestroySprite(&gSprites[gBattleControllerData[BATTLE_PARTNER(gActiveBattler)]]);
+             SetBattlerShadowSpriteCallback(BATTLE_PARTNER(gActiveBattler), GetMonData(&gEnemyParty[gBattlerPartyIndexes[BATTLE_PARTNER(gActiveBattler)]], MON_DATA_SPECIES));
+@@ -1914,8 +1932,15 @@
+         gBattleBufferA[gActiveBattler][1] = gBattlerPartyIndexes[gActiveBattler];
+         StartSendOutAnim(gActiveBattler, FALSE);
+         gActiveBattler ^= BIT_FLANK;
+-        gBattleBufferA[gActiveBattler][1] = gBattlerPartyIndexes[gActiveBattler];
+-        StartSendOutAnim(gActiveBattler, FALSE);
++        if (!(gAbsentBattlerFlags & gBitTable[gActiveBattler]))
++        {
++            gBattleBufferA[gActiveBattler][1] = gBattlerPartyIndexes[gActiveBattler];
++            StartSendOutAnim(gActiveBattler, FALSE);
++        }
++        else
++        {
++            SetHealthboxSpriteInvisible(gHealthboxSpriteIds[gActiveBattler]);
++        }
+         gActiveBattler ^= BIT_FLANK;
+     }
+     gBattlerControllerFuncs[gActiveBattler] = Intro_TryShinyAnimShowHealthbox;

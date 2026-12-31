@@ -1,0 +1,13 @@
+node_modules/
+dist/
+public/mgba/
+*.gba
+*.sav
+*.ss
+*.srm
+.env
+.DS_Store
+coverage/
+deploy.zip
+scripts/__pycache__/
+

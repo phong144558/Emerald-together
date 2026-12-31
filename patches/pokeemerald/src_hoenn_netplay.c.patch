@@ -1,0 +1,1338 @@
+--- /dev/null
++++ b/src/hoenn_netplay.c
+@@ -0,0 +1,1335 @@
++#include "global.h"
++#include "battle.h"
++#include "battle_controllers.h"
++#include "battle_setup.h"
++#include "event_data.h"
++#include "event_object_movement.h"
++#include "fieldmap.h"
++#include "field_player_avatar.h"
++#include "hoenn_netplay.h"
++#include "hoenn_social.h"
++#include "item.h"
++#include "main.h"
++#include "money.h"
++#include "overworld.h"
++#include "pokemon.h"
++#include "random.h"
++#include "script.h"
++#include "script_pokemon_util.h"
++#include "wild_encounter.h"
++#include "constants/opponents.h"
++#include "constants/battle.h"
++#include "constants/characters.h"
++#include "constants/event_object_movement.h"
++#include "constants/event_objects.h"
++#include "constants/flags.h"
++#include "battle_pyramid.h"
++#include "trainer_hill.h"
++#include "constants/items.h"
++#include "constants/map_groups.h"
++#include "constants/maps.h"
++#include "constants/map_event_ids.h"
++#include "constants/pokemon.h"
++#include "constants/species.h"
++#include "constants/trainers.h"
++#include "constants/vars.h"
++#include "data.h"
++#include "trainer_see.h"
++#include "battle_interface.h"
++#include "sprite.h"
++#include "constants/battle.h"
++
++extern const u32 gBitTable[];
++
++static EWRAM_DATA struct Pokemon sSavedParty[PARTY_SIZE] = {0};
++static EWRAM_DATA u8 sSavedPartyCount = 0;
++static EWRAM_DATA u8 sCoopBattle = 0;
++static EWRAM_DATA u8 sLocalBattler = 0;
++static EWRAM_DATA u8 sRemoteObjectIds[HOENN_REMOTE_COUNT] = {0xFF, 0xFF, 0xFF};
++static EWRAM_DATA u8 sRemoteSpawned[HOENN_REMOTE_COUNT] = {0};
++static EWRAM_DATA u16 sWaitFrames = 0;
++
++static u16 LocalSpeed(void)
++{
++    u8 speed = gHoennMailbox.localSpeed;
++    if (speed < 1 || speed > 5)
++        return 1;
++    return speed;
++}
++
++// Timeouts are counted in emulated frames. Scale them by the local speed so a
++// 5x game still waits the same wall-clock time as a 1x partner.
++static u16 ScaledWait(u16 framesAt1x)
++{
++    return framesAt1x * LocalSpeed();
++}
++static EWRAM_DATA u8 sTestBooted = 0;
++static EWRAM_DATA u8 sCaughtCount = 0;
++static EWRAM_DATA struct Pokemon sCaughtMons[2] = {0};
++static EWRAM_DATA u16 sCaughtSpecies = 0;
++static EWRAM_DATA u32 sCaughtPersonality = 0;
++static EWRAM_DATA u8 sPulled = 0;
++static EWRAM_DATA u8 sPendingSolo = 0;
++static EWRAM_DATA s16 sReturnX = 0;
++static EWRAM_DATA s16 sReturnY = 0;
++
++static void ApplyBattleResultsToSave(void);
++
++// agbcc drops struct assignment through the fixed mailbox address, so copy bytes.
++static void HoennCopyMon(void *dst, const void *src)
++{
++    u8 i;
++    u8 *out = dst;
++    const u8 *in = src;
++
++    for (i = 0; i < sizeof(struct Pokemon); i++)
++        out[i] = in[i];
++}
++
++static bool8 MailboxLive(void)
++{
++    return gHoennMailbox.magic == HOENN_MAILBOX_MAGIC
++        && gHoennMailbox.version == HOENN_MAILBOX_VERSION
++        && gHoennMailbox.clientReady;
++}
++
++static s16 Abs16(s16 value)
++{
++    return value < 0 ? -value : value;
++}
++
++static u8 FirstLiveSlot(struct Pokemon *party, u8 start, u8 end)
++{
++    u8 i;
++
++    for (i = start; i < end; i++)
++    {
++        if (GetMonData(&party[i], MON_DATA_SPECIES) != SPECIES_NONE
++         && GetMonData(&party[i], MON_DATA_HP) != 0
++         && !GetMonData(&party[i], MON_DATA_IS_EGG))
++            return i;
++    }
++    return PARTY_SIZE;
++}
++
++static void PublishLocalState(void)
++{
++    u8 i;
++    u8 facing = DIR_SOUTH;
++
++    if (gSaveBlock1Ptr == NULL || gSaveBlock2Ptr == NULL)
++        return;
++
++    gHoennMailbox.localMapGroup = gSaveBlock1Ptr->location.mapGroup;
++    gHoennMailbox.localMapNum = gSaveBlock1Ptr->location.mapNum;
++    gHoennMailbox.localX = gSaveBlock1Ptr->pos.x;
++    gHoennMailbox.localY = gSaveBlock1Ptr->pos.y;
++    gHoennMailbox.localGender = gSaveBlock2Ptr->playerGender;
++    gHoennMailbox.localInBattle = gMain.inBattle;
++    gHoennMailbox.localPartyCount = gPlayerPartyCount;
++    for (i = 0; i < PLAYER_NAME_LENGTH + 1; i++)
++        gHoennMailbox.localName[i] = gSaveBlock2Ptr->playerName[i];
++
++    if (!gMain.inBattle && gPlayerAvatar.objectEventId < OBJECT_EVENTS_COUNT)
++        facing = gObjectEvents[gPlayerAvatar.objectEventId].facingDirection;
++    gHoennMailbox.localFacing = facing;
++    gHoennMailbox.localInOverworld = (!gMain.inBattle && gPlayerPartyCount > 0 && gSaveBlock1Ptr->location.mapGroup < 40);
++    // A co-op handshake locks field controls. That wait is not "busy".
++    // Menus, dialogue, cutscenes, and an unrelated battle are busy.
++    gHoennMailbox.localBusy = (gMain.inBattle && !sCoopBattle && gHoennMailbox.battlePhase != HOENN_BATTLE_OFFER)
++        || ScriptContext_IsEnabled()
++        || (gMain.callback2 != CB2_Overworld && gHoennMailbox.battlePhase != HOENN_BATTLE_OFFER
++            && gHoennMailbox.battlePhase != HOENN_BATTLE_READY)
++        // The start menu keeps CB2_Overworld, but it locks field controls.
++        // The co-op handshake uses the same lock, and that wait is not busy.
++        || (ArePlayerFieldControlsLocked()
++            && gHoennMailbox.battlePhase != HOENN_BATTLE_OFFER
++            && gHoennMailbox.battlePhase != HOENN_BATTLE_READY);
++    gHoennMailbox.localBadges = 0;
++    for (i = 0; i < NUM_BADGES; i++)
++    {
++        if (FlagGet(FLAG_BADGE01_GET + i))
++            gHoennMailbox.localBadges |= (1 << i);
++    }
++
++    if (!sCoopBattle)
++    {
++        for (i = 0; i < PARTY_SIZE; i++)
++            HoennCopyMon((void *)&gHoennMailbox.localParty[i], &gPlayerParty[i]);
++    }
++
++    if (gMain.inBattle)
++    {
++        for (i = 0; i < 4; i++)
++        {
++            gHoennMailbox.debugHp[i] = gBattleMons[i].hp;
++            gHoennMailbox.debugSpecies[i] = gBattleMons[i].species;
++        }
++    }
++    else
++    {
++        for (i = 0; i < 4; i++)
++            gHoennMailbox.debugSpecies[i] = GetMonData(&gPlayerParty[i], MON_DATA_SPECIES);
++    }
++
++    gHoennMailbox.localMoney = GetMoney(&gSaveBlock1Ptr->money);
++    gHoennMailbox.gameReady = 1;
++}
++
++static void DespawnRemote(u8 slot)
++{
++    if (!sRemoteSpawned[slot])
++        return;
++    RemoveObjectEventByLocalIdAndMap(HOENN_LOCALID_BASE + slot, gSaveBlock1Ptr->location.mapNum, gSaveBlock1Ptr->location.mapGroup);
++    sRemoteSpawned[slot] = 0;
++    sRemoteObjectIds[slot] = 0xFF;
++}
++
++static void SpawnRemote(u8 slot, struct HoennRemote *remote)
++{
++    u8 gfx;
++    u8 objectEventId;
++    u8 elevation = 3;
++
++    if (gPlayerAvatar.objectEventId < OBJECT_EVENTS_COUNT)
++        elevation = gObjectEvents[gPlayerAvatar.objectEventId].currentElevation;
++
++    gfx = remote->gender ? OBJ_EVENT_GFX_MAY_NORMAL : OBJ_EVENT_GFX_BRENDAN_NORMAL;
++    objectEventId = SpawnSpecialObjectEventParameterized(
++        gfx,
++        MOVEMENT_TYPE_FACE_DOWN,
++        HOENN_LOCALID_BASE + slot,
++        remote->x + MAP_OFFSET,
++        remote->y + MAP_OFFSET,
++        elevation);
++    if (objectEventId < OBJECT_EVENTS_COUNT)
++    {
++        sRemoteObjectIds[slot] = objectEventId;
++        sRemoteSpawned[slot] = 1;
++        ObjectEventTurn(&gObjectEvents[objectEventId], remote->facing ? remote->facing : DIR_SOUTH);
++    }
++}
++
++static void UpdateRemoteSprite(u8 slot, struct HoennRemote *remote)
++{
++    struct ObjectEvent *objectEvent;
++    s16 destX;
++    s16 destY;
++    s16 dx;
++    s16 dy;
++    u8 direction;
++
++    if (!remote->active
++     || remote->inBattle
++     || remote->mapGroup != gSaveBlock1Ptr->location.mapGroup
++     || remote->mapNum != gSaveBlock1Ptr->location.mapNum
++     || gMain.inBattle)
++    {
++        DespawnRemote(slot);
++        return;
++    }
++
++    if (!sRemoteSpawned[slot])
++    {
++        SpawnRemote(slot, remote);
++        return;
++    }
++
++    objectEvent = &gObjectEvents[sRemoteObjectIds[slot]];
++    if (!objectEvent->active)
++    {
++        sRemoteSpawned[slot] = 0;
++        SpawnRemote(slot, remote);
++        return;
++    }
++
++    destX = remote->x + MAP_OFFSET;
++    destY = remote->y + MAP_OFFSET;
++    dx = destX - objectEvent->currentCoords.x;
++    dy = destY - objectEvent->currentCoords.y;
++
++    if (ObjectEventIsMovementOverridden(objectEvent) && !ObjectEventClearHeldMovementIfFinished(objectEvent))
++        return;
++
++    if (dx == 0 && dy == 0)
++    {
++        if (remote->facing && objectEvent->facingDirection != remote->facing)
++            ObjectEventSetHeldMovement(objectEvent, GetFaceDirectionMovementAction(remote->facing));
++        return;
++    }
++
++    // A partner on a different speed can be several tiles ahead between
++    // mailbox updates. Walk toward that tile instead of respawning, and use
++    // the faster step when the gap is more than one tile so the sprite keeps up.
++    if (Abs16(dx) + Abs16(dy) > 8)
++    {
++        DespawnRemote(slot);
++        SpawnRemote(slot, remote);
++        return;
++    }
++
++    if (Abs16(dx) >= Abs16(dy))
++        direction = dx > 0 ? DIR_EAST : DIR_WEST;
++    else
++        direction = dy > 0 ? DIR_SOUTH : DIR_NORTH;
++
++    if (Abs16(dx) + Abs16(dy) > 1)
++        ObjectEventSetHeldMovement(objectEvent, GetPlayerRunMovementAction(direction));
++    else
++        ObjectEventSetHeldMovement(objectEvent, GetWalkNormalMovementAction(direction));
++}
++
++static void UpdateRemoteSprites(void)
++{
++    u8 i;
++
++    if (gMain.inBattle || gSaveBlock1Ptr == NULL)
++        return;
++
++    for (i = 0; i < HOENN_REMOTE_COUNT; i++)
++        UpdateRemoteSprite(i, (struct HoennRemote *)&gHoennMailbox.remotes[i]);
++}
++
++static bool8 PartnerOnSameMap(struct HoennRemote *remote)
++{
++    if (!remote->active || remote->inBattle)
++        return FALSE;
++    if (remote->mapGroup != gSaveBlock1Ptr->location.mapGroup
++     || remote->mapNum != gSaveBlock1Ptr->location.mapNum)
++        return FALSE;
++    return TRUE;
++}
++
++static u8 FindSameMapPartner(void)
++{
++    u8 i;
++
++    if (gHoennMailbox.disconnect || gHoennMailbox.peerBusy)
++        return HOENN_REMOTE_COUNT;
++    // Co-op battles only pull the current FOLLOW partner. An unpartnered
++    // player on the same map battles solo, and a third player cannot join.
++    for (i = 0; i < HOENN_REMOTE_COUNT; i++)
++    {
++        if (HoennSocial_IsPartnerSlot(i) && PartnerOnSameMap((struct HoennRemote *)&gHoennMailbox.remotes[i]))
++            return i;
++    }
++    return HOENN_REMOTE_COUNT;
++}
++
++static void ClearChoices(void)
++{
++    gHoennMailbox.localChoice.ready = 0;
++    gHoennMailbox.localChoice.stage = 0;
++    gHoennMailbox.remoteChoice.ready = 0;
++    gHoennMailbox.remoteChoice.stage = 0;
++}
++
++static void SaveLocalParty(void)
++{
++    u8 i;
++
++    sSavedPartyCount = gPlayerPartyCount;
++    for (i = 0; i < PARTY_SIZE; i++)
++        sSavedParty[i] = gPlayerParty[i];
++    sReturnX = gSaveBlock1Ptr->pos.x;
++    sReturnY = gSaveBlock1Ptr->pos.y;
++}
++
++static void BeginCoopBattleNow(u8 role)
++{
++    sCoopBattle = 1;
++    sPulled = (role == HOENN_ROLE_GUEST);
++    sLocalBattler = sPulled ? B_BATTLER_2 : B_BATTLER_0;
++    gHoennMailbox.battleRole = role;
++    gHoennMailbox.battlePhase = HOENN_BATTLE_ACTIVE;
++    gHoennMailbox.battleStarted = 1;
++    gHoennMailbox.battleTurn = 0;
++    gHoennMailbox.disconnect = 0;
++    gHoennMailbox.caughtByLocal = 0;
++    gHoennMailbox.pulled = sPulled;
++    gHoennMailbox.battleOutcome = 0;
++    sCaughtCount = 0;
++    sCaughtSpecies = 0;
++    sCaughtPersonality = 0;
++    ClearChoices();
++    SaveLocalParty();
++    HoennNetplay_PrepareCoopParties();
++    gRngValue = gHoennMailbox.battleSeed;
++
++    LockPlayerFieldControls();
++    FreezeObjectEvents();
++    StopPlayerAvatar();
++    gPartnerTrainerId = 0;
++    if (gHoennMailbox.battleKind == HOENN_KIND_TRAINER)
++    {
++        gTrainerBattleOpponent_A = gHoennMailbox.trainerId;
++        gNoOfApproachingTrainers = 0;
++        BattleSetup_StartCoopTrainerBattle();
++    }
++    else
++    {
++        // A co-op wild fight is a normal double battle: two wild Pokemon, no trainer.
++        gBattleTypeFlags = BATTLE_TYPE_DOUBLE;
++        BattleSetup_StartCoopWildBattle();
++    }
++}
++
++bool8 HoennNetplay_TryBeginCoopWild(void)
++{
++    u8 partner;
++
++    if (!MailboxLive() || gMain.inBattle)
++        return FALSE;
++    if (!HoennNetplay_MapHasWildEncounters())
++        return FALSE;
++    partner = FindSameMapPartner();
++    if (partner == HOENN_REMOTE_COUNT)
++        return FALSE;
++    if (FirstLiveSlot(gPlayerParty, 0, PARTY_SIZE) == PARTY_SIZE)
++        return FALSE;
++
++    gHoennMailbox.battleRole = HOENN_ROLE_HOST;
++    gHoennMailbox.battlePhase = HOENN_BATTLE_OFFER;
++    gHoennMailbox.battleKind = HOENN_KIND_WILD;
++    gHoennMailbox.trainerId = 0;
++    gHoennMailbox.battleSeed = gRngValue ^ 0xA5A5A5A5;
++    if (gHoennMailbox.battleSeed == 0)
++        gHoennMailbox.battleSeed = 0x1234567;
++    HoennNetplay_AddSecondWildMon();
++    HoennCopyMon((void *)&gHoennMailbox.wildMons[0], &gEnemyParty[0]);
++    HoennCopyMon((void *)&gHoennMailbox.wildMons[1], &gEnemyParty[1]);
++    sWaitFrames = 0;
++    sPendingSolo = 0;
++    return TRUE;
++}
++
++static bool8 TrainerAllowsCoop(u16 trainerId)
++{
++    if (trainerId == TRAINER_NONE || trainerId == TRAINER_SECRET_BASE || trainerId == TRAINER_STEVEN_PARTNER)
++        return FALSE;
++    if (CurrentBattlePyramidLocation() != PYRAMID_LOCATION_NONE || InTrainerHillChallenge())
++        return FALSE;
++    return TRUE;
++}
++
++bool8 HoennNetplay_TryBeginCoopTrainer(void)
++{
++    u8 partner;
++
++    if (!MailboxLive() || gMain.inBattle)
++        return FALSE;
++    if (!TrainerAllowsCoop(gTrainerBattleOpponent_A))
++        return FALSE;
++    partner = FindSameMapPartner();
++    if (partner == HOENN_REMOTE_COUNT)
++        return FALSE;
++    if (FirstLiveSlot(gPlayerParty, 0, PARTY_SIZE) == PARTY_SIZE)
++        return FALSE;
++
++    gHoennMailbox.battleRole = HOENN_ROLE_HOST;
++    gHoennMailbox.battlePhase = HOENN_BATTLE_OFFER;
++    gHoennMailbox.battleKind = HOENN_KIND_TRAINER;
++    gHoennMailbox.trainerId = gTrainerBattleOpponent_A;
++    gHoennMailbox.battleSeed = gRngValue ^ 0x5A5A5A5A;
++    if (gHoennMailbox.battleSeed == 0)
++        gHoennMailbox.battleSeed = 0x2345678;
++    sWaitFrames = 0;
++    sPendingSolo = 1;
++    LockPlayerFieldControls();
++    return TRUE;
++}
++
++static void PollBattleHandshake(void)
++{
++    u8 partner;
++
++    if (!MailboxLive())
++        return;
++
++    if (gHoennMailbox.battlePhase == HOENN_BATTLE_OFFER && gHoennMailbox.battleRole == HOENN_ROLE_HOST)
++    {
++        sWaitFrames++;
++        if (gHoennMailbox.peerBattlePhase >= HOENN_BATTLE_READY && gHoennMailbox.peerPartyCount > 0)
++        {
++            BeginCoopBattleNow(HOENN_ROLE_HOST);
++            return;
++        }
++        if (sWaitFrames > ScaledWait(180) || gHoennMailbox.disconnect || gHoennMailbox.peerBusy)
++        {
++            u8 kind = gHoennMailbox.battleKind;
++            gHoennMailbox.battlePhase = HOENN_BATTLE_NONE;
++            gHoennMailbox.battleRole = HOENN_ROLE_NONE;
++            if (kind == HOENN_KIND_TRAINER || sPendingSolo)
++            {
++                sPendingSolo = 0;
++                BattleSetup_StartSoloTrainerBattle();
++            }
++            else
++            {
++                BattleSetup_StartWildBattle();
++            }
++        }
++        return;
++    }
++
++    if (gHoennMailbox.battlePhase == HOENN_BATTLE_NONE || gHoennMailbox.battlePhase == HOENN_BATTLE_DONE)
++    {
++        if (gHoennMailbox.peerBattlePhase == HOENN_BATTLE_OFFER && !gMain.inBattle && !gHoennMailbox.localBusy)
++        {
++            partner = FindSameMapPartner();
++            if (partner != HOENN_REMOTE_COUNT && gHoennMailbox.peerPartyCount > 0
++             && FirstLiveSlot(gPlayerParty, 0, PARTY_SIZE) != PARTY_SIZE)
++            {
++                gHoennMailbox.battleRole = HOENN_ROLE_GUEST;
++                gHoennMailbox.battlePhase = HOENN_BATTLE_READY;
++                // battleKind, trainerId, seed, and wild mons are written into this
++                // mailbox by the client from the player who started the fight.
++                if (gHoennMailbox.battleKind == HOENN_KIND_WILD)
++                {
++                    HoennCopyMon(&gEnemyParty[0], (void *)&gHoennMailbox.wildMons[0]);
++                    HoennCopyMon(&gEnemyParty[1], (void *)&gHoennMailbox.wildMons[1]);
++                }
++            }
++        }
++    }
++
++    if (gHoennMailbox.battlePhase == HOENN_BATTLE_READY && gHoennMailbox.battleRole == HOENN_ROLE_GUEST)
++    {
++        if (gHoennMailbox.peerBattlePhase == HOENN_BATTLE_ACTIVE && gHoennMailbox.battleSeed != 0)
++        {
++            if (gHoennMailbox.battleKind == HOENN_KIND_WILD)
++            {
++                HoennCopyMon(&gEnemyParty[0], (void *)&gHoennMailbox.wildMons[0]);
++                HoennCopyMon(&gEnemyParty[1], (void *)&gHoennMailbox.wildMons[1]);
++            }
++            else
++            {
++                gTrainerBattleOpponent_A = gHoennMailbox.trainerId;
++            }
++            BeginCoopBattleNow(HOENN_ROLE_GUEST);
++        }
++        else if (gHoennMailbox.disconnect || gHoennMailbox.peerBattlePhase == HOENN_BATTLE_NONE)
++        {
++            gHoennMailbox.battlePhase = HOENN_BATTLE_NONE;
++            gHoennMailbox.battleRole = HOENN_ROLE_NONE;
++            UnlockPlayerFieldControls();
++        }
++    }
++}
++
++void HoennNetplay_PrepareCoopParties(void)
++{
++    u8 i;
++    u8 localLead;
++    u8 peerLead;
++    struct Pokemon localMons[3];
++    struct Pokemon peerMons[3];
++    u8 localCount = 0;
++    u8 peerCount = 0;
++
++    for (i = 0; i < 3; i++)
++    {
++        ZeroMonData(&localMons[i]);
++        ZeroMonData(&peerMons[i]);
++    }
++
++    if (gHoennMailbox.battleRole == HOENN_ROLE_GUEST)
++    {
++        // Host party fights on the left, guest party on the right, on both machines.
++        for (i = 0; i < PARTY_SIZE && localCount < 3; i++)
++        {
++            HoennCopyMon(&peerMons[localCount], (void *)&gHoennMailbox.peerParty[i]);
++            if (GetMonData(&peerMons[localCount], MON_DATA_SPECIES) != SPECIES_NONE)
++                localCount++;
++        }
++        for (i = 0; i < PARTY_SIZE && peerCount < 3; i++)
++        {
++            if (GetMonData(&sSavedParty[i], MON_DATA_SPECIES) != SPECIES_NONE)
++                localMons[peerCount++] = sSavedParty[i];
++        }
++        // peerMons holds the host party, localMons holds the guest party.
++        for (i = 0; i < PARTY_SIZE; i++)
++            ZeroMonData(&gPlayerParty[i]);
++        for (i = 0; i < 3; i++)
++        {
++            gPlayerParty[i] = peerMons[i];
++            gPlayerParty[i + 3] = localMons[i];
++        }
++    }
++    else
++    {
++        for (i = 0; i < PARTY_SIZE && localCount < 3; i++)
++        {
++            if (GetMonData(&sSavedParty[i], MON_DATA_SPECIES) != SPECIES_NONE)
++                localMons[localCount++] = sSavedParty[i];
++        }
++        for (i = 0; i < PARTY_SIZE && peerCount < 3; i++)
++        {
++            HoennCopyMon(&peerMons[peerCount], (void *)&gHoennMailbox.peerParty[i]);
++            if (GetMonData(&peerMons[peerCount], MON_DATA_SPECIES) != SPECIES_NONE)
++                peerCount++;
++        }
++        for (i = 0; i < PARTY_SIZE; i++)
++            ZeroMonData(&gPlayerParty[i]);
++        for (i = 0; i < 3; i++)
++        {
++            gPlayerParty[i] = localMons[i];
++            gPlayerParty[i + 3] = peerMons[i];
++        }
++    }
++
++    gPlayerPartyCount = PARTY_SIZE;
++    localLead = FirstLiveSlot(gPlayerParty, 0, 3);
++    peerLead = FirstLiveSlot(gPlayerParty, 3, 6);
++    if (localLead == PARTY_SIZE || peerLead == PARTY_SIZE)
++    {
++        // A missing partner mon falls back after the handshake timeout.
++    }
++}
++
++void HoennNetplay_FinishCoopBattle(void)
++{
++    if (sCoopBattle)
++        ApplyBattleResultsToSave();
++}
++
++static void ApplyBattleResultsToSave(void)
++{
++    u8 i;
++    u8 srcBase = (gHoennMailbox.battleRole == HOENN_ROLE_GUEST) ? 3 : 0;
++    u8 seen = 0;
++    struct Pokemon battleMons[3];
++
++    for (i = 0; i < 3; i++)
++        battleMons[i] = gPlayerParty[srcBase + i];
++
++    for (i = 0; i < PARTY_SIZE; i++)
++        gPlayerParty[i] = sSavedParty[i];
++    gPlayerPartyCount = sSavedPartyCount;
++
++    for (i = 0; i < PARTY_SIZE && seen < 3; i++)
++    {
++        if (GetMonData(&sSavedParty[i], MON_DATA_SPECIES) == SPECIES_NONE)
++            continue;
++        if (GetMonData(&battleMons[seen], MON_DATA_SPECIES) != SPECIES_NONE)
++            gPlayerParty[i] = battleMons[seen];
++        seen++;
++    }
++
++    if (gHoennMailbox.caughtByLocal)
++    {
++        for (i = 0; i < sCaughtCount; i++)
++            GiveMonToPlayer(&sCaughtMons[i]);
++    }
++
++    sCaughtCount = 0;
++    sCoopBattle = 0;
++    gHoennMailbox.battleOutcome = gBattleOutcome;
++    gHoennMailbox.battlePhase = HOENN_BATTLE_DONE;
++    gHoennMailbox.battleStarted = 0;
++    gPlayerPartyCount = CalculatePlayerPartyCount();
++    if (gSaveBlock1Ptr != NULL)
++    {
++        gSaveBlock1Ptr->pos.x = sReturnX;
++        gSaveBlock1Ptr->pos.y = sReturnY;
++    }
++    sPulled = 0;
++    gHoennMailbox.pulled = 0;
++}
++
++bool8 HoennNetplay_IsCoopBattle(void)
++{
++    return sCoopBattle;
++}
++
++bool8 HoennNetplay_IsCoopTrainerBattle(void)
++{
++    return sCoopBattle && gHoennMailbox.battleKind == HOENN_KIND_TRAINER;
++}
++
++u8 HoennNetplay_LocalBattler(void)
++{
++    return sLocalBattler;
++}
++
++void HoennNetplay_AdjustBattleControllers(void)
++{
++    if (!sCoopBattle)
++        return;
++
++    gBattlerPartyIndexes[0] = 0;
++    gBattlerPartyIndexes[1] = 0;
++    gBattlerPartyIndexes[2] = 3;
++    gBattlerPartyIndexes[3] = 1;
++
++    // Battler ids stay the same on both machines so the fight stays in sync.
++    // Each screen puts the local trainer in the near slot.
++    if (sLocalBattler == B_BATTLER_0)
++    {
++        gBattlerControllerFuncs[B_BATTLER_0] = SetControllerToPlayer;
++        gBattlerControllerFuncs[B_BATTLER_2] = SetControllerToPlayerPartner;
++        gBattlerPositions[B_BATTLER_0] = B_POSITION_PLAYER_LEFT;
++        gBattlerPositions[B_BATTLER_2] = B_POSITION_PLAYER_RIGHT;
++    }
++    else
++    {
++        gBattlerControllerFuncs[B_BATTLER_0] = SetControllerToPlayerPartner;
++        gBattlerControllerFuncs[B_BATTLER_2] = SetControllerToPlayer;
++        gBattlerPositions[B_BATTLER_2] = B_POSITION_PLAYER_LEFT;
++        gBattlerPositions[B_BATTLER_0] = B_POSITION_PLAYER_RIGHT;
++    }
++}
++
++u8 HoennNetplay_RemoteBackPicId(void)
++{
++    u8 i;
++
++    for (i = 0; i < HOENN_REMOTE_COUNT; i++)
++    {
++        if (gHoennMailbox.remotes[i].active)
++            return gHoennMailbox.remotes[i].gender ? 1 : 0;
++    }
++    return gSaveBlock2Ptr != NULL ? (gSaveBlock2Ptr->playerGender ^ 1) : 0;
++}
++
++void HoennNetplay_CopyRemoteName(u8 *dst)
++{
++    u8 i;
++    u8 j;
++
++    for (i = 0; i < HOENN_REMOTE_COUNT; i++)
++    {
++        if (!gHoennMailbox.remotes[i].active)
++            continue;
++        for (j = 0; j < PLAYER_NAME_LENGTH; j++)
++            dst[j] = gHoennMailbox.remotes[i].name[j];
++        dst[PLAYER_NAME_LENGTH] = EOS;
++        if (dst[0] != EOS && dst[0] != 0)
++            return;
++        break;
++    }
++
++    // The mailbox name can arrive a frame late. Fall back to the partner's gender.
++    if (HoennNetplay_RemoteBackPicId() == 1)
++    {
++        dst[0] = CHAR_M;
++        dst[1] = CHAR_A;
++        dst[2] = CHAR_Y;
++        dst[3] = EOS;
++    }
++    else
++    {
++        dst[0] = CHAR_B;
++        dst[1] = CHAR_R;
++        dst[2] = CHAR_E;
++        dst[3] = CHAR_N;
++        dst[4] = CHAR_D;
++        dst[5] = CHAR_A;
++        dst[6] = CHAR_N;
++        dst[7] = EOS;
++    }
++}
++
++void HoennNetplay_CaptureLocalChoice(u8 battler, u8 command)
++{
++    if (!sCoopBattle || battler != sLocalBattler)
++        return;
++
++    if (command == CONTROLLER_CHOOSEACTION)
++    {
++        gHoennMailbox.localChoice.action = gBattleBufferB[battler][1];
++        gHoennMailbox.localChoice.stage = HOENN_CHOICE_ACTION;
++        gHoennMailbox.localChoice.turn = gHoennMailbox.battleTurn;
++        gHoennMailbox.localChoice.ready = 1;
++        if (gHoennMailbox.localChoice.action == B_ACTION_RUN)
++        {
++            gHoennMailbox.localChoice.param = 0;
++            gHoennMailbox.localChoice.stage = HOENN_CHOICE_DETAIL;
++        }
++    }
++    else if (command == CONTROLLER_CHOOSEMOVE)
++    {
++        gHoennMailbox.localChoice.param = gBattleBufferB[battler][2] | (gBattleBufferB[battler][3] << 8);
++        gHoennMailbox.localChoice.stage = HOENN_CHOICE_DETAIL;
++        gHoennMailbox.localChoice.ready = 1;
++    }
++    else if (command == CONTROLLER_OPENBAG)
++    {
++        gHoennMailbox.localChoice.param = gBattleBufferB[battler][1] | (gBattleBufferB[battler][2] << 8);
++        gHoennMailbox.localChoice.stage = HOENN_CHOICE_DETAIL;
++        gHoennMailbox.localChoice.ready = 1;
++    }
++    else if (command == CONTROLLER_CHOOSEPOKEMON)
++    {
++        gHoennMailbox.localChoice.param = gBattleBufferB[battler][1];
++        gHoennMailbox.localChoice.stage = HOENN_CHOICE_DETAIL;
++        gHoennMailbox.localChoice.ready = 1;
++    }
++}
++
++static bool8 RemoteChoiceUsable(u8 stage)
++{
++    if (!gHoennMailbox.remoteChoice.ready)
++        return FALSE;
++    if (gHoennMailbox.remoteChoice.turn != (u8)gHoennMailbox.battleTurn)
++        return FALSE;
++    return gHoennMailbox.remoteChoice.stage >= stage;
++}
++
++static void DefaultRemoteChoice(void)
++{
++    gHoennMailbox.remoteChoice.action = B_ACTION_USE_MOVE;
++    gHoennMailbox.remoteChoice.param = 0 | (B_BATTLER_1 << 8);
++    gHoennMailbox.remoteChoice.stage = HOENN_CHOICE_DETAIL;
++    gHoennMailbox.remoteChoice.ready = 1;
++    gHoennMailbox.remoteChoice.turn = gHoennMailbox.battleTurn;
++}
++
++static u8 DefaultRemoteSwitchSlot(void)
++{
++    u8 i;
++
++    // Partner battlers use party slots 3-5.
++    for (i = 3; i < PARTY_SIZE; i++)
++    {
++        if (GetMonData(&gPlayerParty[i], MON_DATA_SPECIES) != SPECIES_NONE
++         && GetMonData(&gPlayerParty[i], MON_DATA_HP) != 0)
++            return i;
++    }
++    return 3;
++}
++
++bool8 HoennNetplay_RemoteChoiceReady(u8 stage)
++{
++    if (!sCoopBattle)
++        return FALSE;
++    // A missing partner must not stall the remaining player. The apply
++    // functions fill a default choice when the remote bytes never arrived.
++    if (gHoennMailbox.disconnect)
++        return TRUE;
++    return RemoteChoiceUsable(stage);
++}
++
++void HoennNetplay_ApplyRemoteAction(void)
++{
++    if (gHoennMailbox.disconnect && !RemoteChoiceUsable(HOENN_CHOICE_ACTION))
++        DefaultRemoteChoice();
++    BtlController_EmitTwoReturnValues(B_COMM_TO_ENGINE, gHoennMailbox.remoteChoice.action, 0);
++}
++
++void HoennNetplay_ApplyRemoteMove(void)
++{
++    u16 param;
++
++    if (gHoennMailbox.disconnect && !RemoteChoiceUsable(HOENN_CHOICE_DETAIL))
++        DefaultRemoteChoice();
++    param = gHoennMailbox.remoteChoice.param;
++    BtlController_EmitTwoReturnValues(B_COMM_TO_ENGINE, B_ACTION_EXEC_SCRIPT, param);
++}
++
++void HoennNetplay_ApplyRemoteItem(void)
++{
++    u16 itemId = gHoennMailbox.remoteChoice.param;
++
++    // No item arrived. Returning 0 cancels the item instead of using a stale id.
++    if (gHoennMailbox.disconnect && !RemoteChoiceUsable(HOENN_CHOICE_DETAIL))
++        itemId = 0;
++    BtlController_EmitOneReturnValue(B_COMM_TO_ENGINE, itemId);
++}
++
++void HoennNetplay_ApplyRemoteSwitch(void)
++{
++    u8 slot = gHoennMailbox.remoteChoice.param;
++
++    if (gHoennMailbox.disconnect && !RemoteChoiceUsable(HOENN_CHOICE_DETAIL))
++        slot = DefaultRemoteSwitchSlot();
++    BtlController_EmitChosenMonReturnValue(B_COMM_TO_ENGINE, slot, NULL);
++}
++
++void HoennNetplay_OnTurnStart(void)
++{
++    if (!sCoopBattle)
++        return;
++    gRngValue = gHoennMailbox.battleSeed + (gHoennMailbox.battleTurn * 0x9E3779B9);
++    ClearChoices();
++    sWaitFrames = 0;
++}
++
++void HoennNetplay_OnTurnResolved(void)
++{
++    if (!sCoopBattle)
++        return;
++    gRngValue = gHoennMailbox.battleSeed + (gHoennMailbox.battleTurn * 0x9E3779B9) + 1;
++    gHoennMailbox.battleTurn++;
++}
++
++bool8 HoennNetplay_LocalBattlerThrew(void)
++{
++    if (!sCoopBattle)
++        return TRUE;
++    return gBattlerAttacker == sLocalBattler;
++}
++
++static void HandleTestCommands(void)
++{
++    if (gHoennMailbox.testCmd == HOENN_TEST_BOOT_FIELD && !sTestBooted)
++    {
++        sTestBooted = 1;
++        HoennNetplay_BootTestField(gHoennMailbox.testX, gHoennMailbox.testY);
++        gHoennMailbox.testCmd = HOENN_TEST_NONE;
++    }
++    else if (gHoennMailbox.testCmd == HOENN_TEST_FORCE_WILD && !gMain.inBattle && gHoennMailbox.localInOverworld)
++    {
++        gHoennMailbox.testCmd = HOENN_TEST_NONE;
++        ZeroEnemyPartyMons();
++        CreateMon(&gEnemyParty[0], SPECIES_POOCHYENA, 3, 0, TRUE, 0x11111111, OT_ID_PLAYER_ID, 0);
++        if (!HoennNetplay_TryBeginCoopWild())
++            BattleSetup_StartWildBattle();
++    }
++    else if (gHoennMailbox.testCmd == HOENN_TEST_FORCE_TRAINER && !gMain.inBattle && gHoennMailbox.localInOverworld)
++    {
++        gHoennMailbox.testCmd = HOENN_TEST_NONE;
++        gTrainerBattleOpponent_A = (u16)gHoennMailbox.testX;
++        gNoOfApproachingTrainers = 1;
++        BattleSetup_StartTrainerBattle();
++    }
++    else if (gHoennMailbox.testCmd == HOENN_TEST_GIVE_MASTER)
++    {
++        gHoennMailbox.testCmd = HOENN_TEST_NONE;
++        AddBagItem(ITEM_MASTER_BALL, 1);
++    }
++    else if (gHoennMailbox.testCmd == HOENN_TEST_START_ENCOUNTER && !gMain.inBattle && gHoennMailbox.localInOverworld)
++    {
++        u8 area = gHoennMailbox.testArg;
++        u8 rod = (u8)gHoennMailbox.testX;
++        gHoennMailbox.testCmd = HOENN_TEST_NONE;
++        HoennNetplay_StartAreaEncounter(area, rod);
++    }
++    else if (gHoennMailbox.testCmd == HOENN_TEST_PREP_SCENE)
++    {
++        gHoennMailbox.testCmd = HOENN_TEST_NONE;
++        FlagClear(FLAG_HIDE_ROUTE_103_RIVAL);
++        VarSet(VAR_STARTER_MON, gSaveBlock2Ptr->playerGender ? 1 : 0);
++    }
++    else if (gHoennMailbox.testCmd == HOENN_TEST_SET_MONEY)
++    {
++        u32 money = (u16)gHoennMailbox.testX;
++        gHoennMailbox.testCmd = HOENN_TEST_NONE;
++        SetMoney(&gSaveBlock1Ptr->money, money);
++    }
++    else if (gHoennMailbox.testCmd == HOENN_TEST_WEAKEN_PARTY)
++    {
++        u8 slot;
++        u16 hp = 1;
++        gHoennMailbox.testCmd = HOENN_TEST_NONE;
++        for (slot = 0; slot < PARTY_SIZE; slot++)
++        {
++            if (GetMonData(&gPlayerParty[slot], MON_DATA_SPECIES) == SPECIES_NONE)
++                continue;
++            SetMonData(&gPlayerParty[slot], MON_DATA_HP, &hp);
++        }
++        if (gMain.inBattle)
++        {
++            for (slot = 0; slot < gBattlersCount; slot++)
++            {
++                if ((slot & BIT_SIDE) == 0 && gBattleMons[slot].hp != 0)
++                    gBattleMons[slot].hp = 1;
++            }
++        }
++    }
++    else if (gHoennMailbox.testCmd == HOENN_TEST_FAINT_PLAYERS && gMain.inBattle)
++    {
++        u8 slot;
++        u16 hp = 0;
++        gHoennMailbox.testCmd = HOENN_TEST_NONE;
++        for (slot = 0; slot < PARTY_SIZE; slot++)
++        {
++            if (GetMonData(&gPlayerParty[slot], MON_DATA_SPECIES) == SPECIES_NONE)
++                continue;
++            SetMonData(&gPlayerParty[slot], MON_DATA_HP, &hp);
++        }
++        for (slot = 0; slot < gBattlersCount; slot++)
++        {
++            if ((slot & BIT_SIDE) == 0)
++                gBattleMons[slot].hp = 0;
++        }
++    }
++    else if (gHoennMailbox.testCmd == HOENN_TEST_DROP_ENEMY_HP && gMain.inBattle)
++    {
++        u8 slot;
++        u16 hp = 1;
++        gHoennMailbox.testCmd = HOENN_TEST_NONE;
++        for (slot = 0; slot < PARTY_SIZE; slot++)
++        {
++            if (GetMonData(&gEnemyParty[slot], MON_DATA_SPECIES) == SPECIES_NONE)
++                continue;
++            SetMonData(&gEnemyParty[slot], MON_DATA_HP, &hp);
++        }
++        for (slot = 0; slot < gBattlersCount; slot++)
++        {
++            if ((slot & BIT_SIDE) && gBattleMons[slot].hp != 0)
++                gBattleMons[slot].hp = 1;
++        }
++    }
++    else if (gHoennMailbox.testCmd == HOENN_TEST_BOOST_PARTY)
++    {
++        u8 slot;
++        gHoennMailbox.testCmd = HOENN_TEST_NONE;
++        for (slot = 0; slot < PARTY_SIZE; slot++)
++        {
++            if (GetMonData(&gPlayerParty[slot], MON_DATA_SPECIES) == SPECIES_NONE)
++                continue;
++            {
++                u32 exp = 125000;
++                u16 hp;
++                SetMonData(&gPlayerParty[slot], MON_DATA_EXP, &exp);
++                CalculateMonStats(&gPlayerParty[slot]);
++                hp = GetMonData(&gPlayerParty[slot], MON_DATA_MAX_HP);
++                SetMonData(&gPlayerParty[slot], MON_DATA_HP, &hp);
++            }
++        }
++        if (gMain.inBattle)
++        {
++            for (slot = 0; slot < gBattlersCount; slot++)
++            {
++                if ((slot & BIT_SIDE) == 0 && gBattleMons[slot].hp != 0)
++                {
++                    u8 partyIndex = gBattlerPartyIndexes[slot];
++                    gBattleMons[slot].level = GetMonData(&gPlayerParty[partyIndex], MON_DATA_LEVEL);
++                    gBattleMons[slot].maxHP = GetMonData(&gPlayerParty[partyIndex], MON_DATA_MAX_HP);
++                    gBattleMons[slot].hp = gBattleMons[slot].maxHP;
++                    gBattleMons[slot].attack = GetMonData(&gPlayerParty[partyIndex], MON_DATA_ATK);
++                    gBattleMons[slot].defense = GetMonData(&gPlayerParty[partyIndex], MON_DATA_DEF);
++                    gBattleMons[slot].speed = GetMonData(&gPlayerParty[partyIndex], MON_DATA_SPEED);
++                    gBattleMons[slot].spAttack = GetMonData(&gPlayerParty[partyIndex], MON_DATA_SPATK);
++                    gBattleMons[slot].spDefense = GetMonData(&gPlayerParty[partyIndex], MON_DATA_SPDEF);
++                }
++            }
++        }
++    }
++    else if (gHoennMailbox.testCmd == HOENN_TEST_GIVE_TRADE_MON)
++    {
++        u8 nick[POKEMON_NAME_LENGTH + 1];
++        u16 item = ITEM_NONE;
++        u16 species = SPECIES_KADABRA;
++        u8 slot = gPlayerPartyCount;
++
++        gHoennMailbox.testCmd = HOENN_TEST_NONE;
++        if (gHoennMailbox.testArg == 1)
++        {
++            species = SPECIES_ONIX;
++            item = ITEM_METAL_COAT;
++        }
++        else if (gHoennMailbox.testArg == 2)
++        {
++            item = ITEM_EVERSTONE;
++        }
++        if (slot >= PARTY_SIZE)
++            slot = PARTY_SIZE - 1;
++        CreateMon(&gPlayerParty[slot], species, 20, 0, TRUE, 0x22220000 | gHoennMailbox.testArg, OT_ID_PLAYER_ID, 0);
++        nick[0] = CHAR_Z;
++        nick[1] = CHAR_A;
++        nick[2] = CHAR_P;
++        nick[3] = EOS;
++        SetMonData(&gPlayerParty[slot], MON_DATA_NICKNAME, nick);
++        SetMonData(&gPlayerParty[slot], MON_DATA_HELD_ITEM, &item);
++        gPlayerPartyCount = CalculatePlayerPartyCount();
++    }
++}
++
++void HoennNetplay_Tick(void)
++{
++    if (sizeof(struct HoennMailbox) != 0xA00 || sizeof(struct HoennSocialPeer) != 0xE0)
++        return;
++    if (sizeof(struct HoennMailbox) > 0x1000)
++        return;
++
++    if (!MailboxLive())
++    {
++        gHoennMailbox.gameReady = 0;
++        return;
++    }
++
++    HandleTestCommands();
++    PublishLocalState();
++
++    if (sCoopBattle)
++    {
++        if (!HoennNetplay_RemoteChoiceReady(HOENN_CHOICE_ACTION))
++        {
++            sWaitFrames++;
++            if (sWaitFrames > ScaledWait(3600))
++                gHoennMailbox.disconnect = 1;
++        }
++        return;
++    }
++
++    HoennSocial_Tick();
++
++    if (!gMain.inBattle)
++    {
++        UpdateRemoteSprites();
++        HoennSocial_UpdateNameTags();
++        PollBattleHandshake();
++    }
++}
++
++// Called from the wild-battle end callback before returning to the field.
++void HoennNetplay_OnWildBattleEnded(void)
++{
++    if (sCoopBattle)
++        ApplyBattleResultsToSave();
++}
++
++bool8 HoennNetplay_PulledPartner(void)
++{
++    return sPulled;
++}
++
++u32 HoennNetplay_SplitMoney(u32 money)
++{
++    if (!sCoopBattle)
++        return money;
++    return money / 2;
++}
++
++static bool8 IsBossTrainer(u16 trainerId)
++{
++    u8 trainerClass;
++
++    if (trainerId == TRAINER_NONE || trainerId >= TRAINERS_COUNT)
++        return FALSE;
++    trainerClass = gTrainers[trainerId].trainerClass;
++    return trainerClass == TRAINER_CLASS_LEADER
++        || trainerClass == TRAINER_CLASS_ELITE_FOUR
++        || trainerClass == TRAINER_CLASS_CHAMPION
++        || trainerClass == TRAINER_CLASS_RIVAL
++        || trainerClass == TRAINER_CLASS_AQUA_LEADER
++        || trainerClass == TRAINER_CLASS_MAGMA_LEADER
++        || trainerClass == TRAINER_CLASS_AQUA_ADMIN
++        || trainerClass == TRAINER_CLASS_MAGMA_ADMIN;
++}
++
++void HoennNetplay_OnBattleInit(void)
++{
++    u8 count;
++    u8 i;
++
++    HoennSocial_ApplyFriendlyParty();
++
++    if (!sCoopBattle)
++        return;
++
++    if (gHoennMailbox.battleKind == HOENN_KIND_TRAINER
++     && (gHoennMailbox.settings & HOENN_SETTING_BOSS_EXTRA)
++     && IsBossTrainer(gTrainerBattleOpponent_A))
++    {
++        count = 0;
++        for (i = 0; i < PARTY_SIZE; i++)
++        {
++            if (GetMonData(&gEnemyParty[i], MON_DATA_SPECIES) != SPECIES_NONE)
++                count++;
++        }
++        if (count > 0 && count < PARTY_SIZE)
++        {
++            struct Pokemon extra = gEnemyParty[count - 1];
++            gEnemyParty[count] = extra;
++            gEnemyPartyCount = count + 1;
++        }
++    }
++
++    if ((gBattleTypeFlags & BATTLE_TYPE_DOUBLE)
++     && GetMonData(&gEnemyParty[1], MON_DATA_SPECIES) == SPECIES_NONE)
++        gAbsentBattlerFlags |= (1 << B_BATTLER_3);
++}
++
++static void AwardRoute103RivalProgress(u16 trainerId, bool8 pulled)
++{
++    switch (trainerId)
++    {
++    case TRAINER_MAY_ROUTE_103_TREECKO:
++    case TRAINER_MAY_ROUTE_103_TORCHIC:
++    case TRAINER_MAY_ROUTE_103_MUDKIP:
++    case TRAINER_BRENDAN_ROUTE_103_TREECKO:
++    case TRAINER_BRENDAN_ROUTE_103_TORCHIC:
++    case TRAINER_BRENDAN_ROUTE_103_MUDKIP:
++        // The triggering player still runs the Route 103 script, which talks to
++        // the rival and removes that object at the end. Removing it here would
++        // despawn the rival before that scene. The pulled partner has no script,
++        // so only that save gets the story flags and the rival hide immediately.
++        // ApplyBattleResultsToSave clears sPulled, so the caller passes the
++        // value captured before that restore.
++        if (!pulled)
++            break;
++        FlagSet(FLAG_DEFEATED_RIVAL_ROUTE103);
++        FlagSet(FLAG_HIDE_ROUTE_103_RIVAL);
++        VarSet(VAR_BIRCH_LAB_STATE, 4);
++        FlagClear(FLAG_HIDE_LITTLEROOT_TOWN_BIRCHS_LAB_RIVAL);
++        VarSet(VAR_OLDALE_RIVAL_STATE, 1);
++        FlagClear(FLAG_HIDE_OLDALE_TOWN_RIVAL);
++        if (gSaveBlock1Ptr != NULL
++         && gSaveBlock1Ptr->location.mapGroup == MAP_GROUP(MAP_ROUTE103)
++         && gSaveBlock1Ptr->location.mapNum == MAP_NUM(MAP_ROUTE103))
++            RemoveObjectEventByLocalIdAndMap(LOCALID_ROUTE103_RIVAL, MAP_NUM(MAP_ROUTE103), MAP_GROUP(MAP_ROUTE103));
++        break;
++    }
++}
++
++static void AwardGymProgress(u16 trainerId)
++{
++    switch (trainerId)
++    {
++    case TRAINER_ROXANNE_1:
++        FlagSet(FLAG_DEFEATED_RUSTBORO_GYM);
++        FlagSet(FLAG_BADGE01_GET);
++        VarSet(VAR_RUSTBORO_CITY_STATE, 1);
++        if (VarGet(VAR_PETALBURG_GYM_STATE) < 6)
++            VarSet(VAR_PETALBURG_GYM_STATE, VarGet(VAR_PETALBURG_GYM_STATE) + 1);
++        break;
++    case TRAINER_BRAWLY_1:
++        FlagSet(FLAG_DEFEATED_DEWFORD_GYM);
++        FlagSet(FLAG_BADGE02_GET);
++        break;
++    case TRAINER_WATTSON_1:
++        FlagSet(FLAG_DEFEATED_MAUVILLE_GYM);
++        FlagSet(FLAG_BADGE03_GET);
++        break;
++    case TRAINER_FLANNERY_1:
++        FlagSet(FLAG_DEFEATED_LAVARIDGE_GYM);
++        FlagSet(FLAG_BADGE04_GET);
++        break;
++    case TRAINER_NORMAN_1:
++        FlagSet(FLAG_DEFEATED_PETALBURG_GYM);
++        FlagSet(FLAG_BADGE05_GET);
++        VarSet(VAR_PETALBURG_GYM_STATE, 7);
++        break;
++    case TRAINER_WINONA_1:
++        FlagSet(FLAG_DEFEATED_FORTREE_GYM);
++        FlagSet(FLAG_BADGE06_GET);
++        break;
++    case TRAINER_TATE_AND_LIZA_1:
++        FlagSet(FLAG_DEFEATED_MOSSDEEP_GYM);
++        FlagSet(FLAG_BADGE07_GET);
++        break;
++    case TRAINER_JUAN_1:
++        FlagSet(FLAG_DEFEATED_SOOTOPOLIS_GYM);
++        FlagSet(FLAG_BADGE08_GET);
++        break;
++    case TRAINER_WALLACE:
++        FlagSet(FLAG_SYS_GAME_CLEAR);
++        break;
++    }
++}
++
++void HoennNetplay_OnTrainerBattleEnded(void)
++{
++    u16 trainerId = gTrainerBattleOpponent_A;
++    bool8 pulled = sPulled;
++    bool8 won = (gBattleOutcome == B_OUTCOME_WON);
++
++    if (!sCoopBattle)
++        return;
++
++    // The co-op intro can clear battle type flags, so the normal trainer win
++    // script may skip the prize. Award the split prize here when that happens.
++    if (won && !(gBattleTypeFlags & BATTLE_TYPE_TRAINER))
++        HoennNetplay_AwardCoopTrainerMoney();
++
++    ApplyBattleResultsToSave();
++    if (won)
++    {
++        SetTrainerFlag(trainerId);
++        // The player who started the fight also runs the gym script, which sets
++        // the same flags. Setting them here covers the partner, who has no script.
++        AwardGymProgress(trainerId);
++        AwardRoute103RivalProgress(trainerId, pulled);
++    }
++}
++
++void HoennNetplay_NoteCaughtMon(struct Pokemon *mon)
++{
++    if (!sCoopBattle)
++        return;
++
++    sCaughtSpecies = GetMonData(mon, MON_DATA_SPECIES);
++    sCaughtPersonality = GetMonData(mon, MON_DATA_PERSONALITY);
++    if (HoennNetplay_LocalBattlerThrew() && sCaughtCount < 2)
++    {
++        HoennCopyMon(&sCaughtMons[sCaughtCount], mon);
++        sCaughtCount++;
++        gHoennMailbox.caughtByLocal = 1;
++    }
++}
++
++bool8 HoennNetplay_ContinueAfterCatch(void)
++{
++    u8 caughtBattler = gBattlerTarget;
++    u8 partyIndex;
++    u8 i;
++    u16 zero = 0;
++    bool8 remaining = FALSE;
++
++    if (!sCoopBattle || (gBattleTypeFlags & BATTLE_TYPE_TRAINER))
++        return FALSE;
++
++    partyIndex = gBattlerPartyIndexes[caughtBattler];
++    if (partyIndex < PARTY_SIZE)
++    {
++        SetMonData(&gEnemyParty[partyIndex], MON_DATA_HP, &zero);
++        if (gBattleStruct != NULL)
++            gBattleStruct->givenExpMons |= gBitTable[partyIndex];
++    }
++    gBattleMons[caughtBattler].hp = 0;
++    gAbsentBattlerFlags |= gBitTable[caughtBattler];
++
++    if (gBattleSpritesDataPtr != NULL)
++    {
++        if (gBattlerSpriteIds[caughtBattler] < MAX_SPRITES)
++            gSprites[gBattlerSpriteIds[caughtBattler]].invisible = TRUE;
++        SetHealthboxSpriteInvisible(gHealthboxSpriteIds[caughtBattler]);
++    }
++
++    for (i = 0; i < gBattlersCount; i++)
++    {
++        if ((i & BIT_SIDE) == 0)
++            continue;
++        if (gAbsentBattlerFlags & gBitTable[i])
++            continue;
++        if (gBattleMons[i].hp != 0)
++            remaining = TRUE;
++    }
++
++    if (!remaining)
++        return FALSE;
++
++    gBattleOutcome = 0;
++    gBattleCommunication[MULTISTRING_CHOOSER] = 0xC0;
++    return TRUE;
++}
++
++u8 HoennNetplay_SavedPartyCount(void)
++{
++    if (!sCoopBattle)
++        return gPlayerPartyCount;
++    return sSavedPartyCount;
++}
++
++u16 HoennNetplay_CaughtSpecies(void)
++{
++    u16 species = GetMonData(&gEnemyParty[gBattlerPartyIndexes[gBattlerTarget]], MON_DATA_SPECIES);
++
++    // Dex flags are written before the catch is recorded, and a second catch
++    // must not reuse the first Pokemon's species.
++    if (species != SPECIES_NONE)
++        return species;
++    return sCaughtSpecies;
++}
++
++u32 HoennNetplay_CaughtPersonality(void)
++{
++    u16 species = GetMonData(&gEnemyParty[gBattlerPartyIndexes[gBattlerTarget]], MON_DATA_SPECIES);
++
++    if (species != SPECIES_NONE)
++        return GetMonData(&gEnemyParty[gBattlerPartyIndexes[gBattlerTarget]], MON_DATA_PERSONALITY);
++    return sCaughtPersonality;
++}

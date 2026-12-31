@@ -1,0 +1,21 @@
+--- a/src/battle_util.c
++++ b/src/battle_util.c
+@@ -35,6 +35,7 @@
+ #include "constants/songs.h"
+ #include "constants/species.h"
+ #include "constants/weather.h"
++#include "hoenn_netplay.h"
+ 
+ /*
+ NOTE: The data and functions in this file up until (but not including) sSoundMovesTable
+@@ -3914,6 +3915,10 @@
+ 
+     if (gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_RECORDED_LINK))
+         return DISOBEDIENCE_OBEDIENT;
++    // Partner Pokemon keep the other player's OT id. Without this, each machine
++    // treats the partner's lead as a traded Pokemon and the two games diverge.
++    if (HoennNetplay_IsCoopBattle())
++        return DISOBEDIENCE_OBEDIENT;
+     if (GetBattlerSide(gBattlerAttacker) == B_SIDE_OPPONENT)
+         return DISOBEDIENCE_OBEDIENT;
+ 

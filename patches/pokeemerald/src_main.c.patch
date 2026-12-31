@@ -1,0 +1,32 @@
+--- a/src/main.c
++++ b/src/main.c
+@@ -24,6 +24,7 @@
+ #include "main.h"
+ #include "trainer_hill.h"
+ #include "constants/rgb.h"
++#include "hoenn_netplay.h"
+ 
+ static void VBlankIntr(void);
+ static void HBlankIntr(void);
+@@ -187,6 +188,8 @@
+ 
+ static void CallCallbacks(void)
+ {
++    HoennNetplay_Tick();
++
+     if (gMain.callback1)
+         gMain.callback1();
+ 
+@@ -362,7 +365,11 @@
+     m4aSoundMain();
+     TryReceiveLinkBattleData();
+ 
+-    if (!gMain.inBattle || !(gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_RECORDED)))
++    // Link battles skip the per-frame RNG stir so both machines stay in sync.
++    // Co-op battles need the same rule: each screen can spend a different number
++    // of frames on text and animation.
++    if ((!gMain.inBattle || !(gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_RECORDED)))
++     && !HoennNetplay_IsCoopBattle())
+         Random();
+ 
+     UpdateWirelessStatusIndicatorSprite();

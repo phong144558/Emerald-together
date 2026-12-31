@@ -1,0 +1,102 @@
+--- a/src/overworld.c
++++ b/src/overworld.c
+@@ -23,6 +23,7 @@
+ #include "fldeff.h"
+ #include "gpu_regs.h"
+ #include "heal_location.h"
++#include "constants/heal_locations.h"
+ #include "io_reg.h"
+ #include "link.h"
+ #include "link_rfu.h"
+@@ -51,6 +52,7 @@
+ #include "sound.h"
+ #include "start_menu.h"
+ #include "task.h"
++#include "text.h"
+ #include "tileset_anims.h"
+ #include "time_events.h"
+ #include "trainer_hill.h"
+@@ -66,6 +68,17 @@
+ #include "constants/songs.h"
+ #include "constants/trainer_hill.h"
+ #include "constants/weather.h"
++#include "hoenn_netplay.h"
++#include "constants/flags.h"
++#include "constants/vars.h"
++#include "constants/map_groups.h"
++#include "constants/maps.h"
++#include "constants/pokemon.h"
++#include "constants/species.h"
++#include "item.h"
++#include "string_util.h"
++#include "pokemon.h"
++#include "constants/items.h"
+ 
+ struct CableClubPlayer
+ {
+@@ -1529,6 +1542,65 @@
+     return TRUE;
+ }
+ 
++void HoennNetplay_BootTestField(s16 x, s16 y)
++{
++    static const u8 sNameMay[] = { CHAR_M, CHAR_A, CHAR_Y, EOS };
++    static const u8 sNameBrendan[] = { CHAR_B, CHAR_R, CHAR_E, CHAR_N, CHAR_D, CHAR_A, CHAR_N, EOS };
++
++    FieldClearVBlankHBlankCallbacks();
++    StopMapMusic();
++    ResetSafariZoneFlag_();
++    NewGameInitData();
++    ResetInitialPlayerAvatarState();
++    PlayTimeCounter_Start();
++    ScriptContext_Init();
++    UnlockPlayerFieldControls();
++    if (gHoennMailbox.testArg & 1)
++    {
++        gSaveBlock2Ptr->playerGender = FEMALE;
++        StringCopy(gSaveBlock2Ptr->playerName, sNameMay);
++        CreateMon(&gPlayerParty[0], SPECIES_TORCHIC, 12, 0, TRUE, 0x44444444, OT_ID_PLAYER_ID, 0);
++    }
++    else
++    {
++        gSaveBlock2Ptr->playerGender = MALE;
++        StringCopy(gSaveBlock2Ptr->playerName, sNameBrendan);
++        CreateMon(&gPlayerParty[0], SPECIES_TREECKO, 12, 0, TRUE, 0x33333333, OT_ID_PLAYER_ID, 0);
++    }
++    gPlayerPartyCount = 1;
++    FlagSet(FLAG_SYS_POKEMON_GET);
++    AddBagItem(ITEM_POKE_BALL, 5);
++    SetLastHealLocationWarp(HEAL_LOCATION_LITTLEROOT_TOWN_BRENDANS_HOUSE);
++    if ((gHoennMailbox.testArg >> 1) == 1)
++        SetWarpDestination(MAP_GROUP(MAP_ROUTE102), MAP_NUM(MAP_ROUTE102), WARP_ID_NONE, x, y);
++    else if ((gHoennMailbox.testArg >> 1) == 2)
++        SetWarpDestination(MAP_GROUP(MAP_RUSTBORO_CITY_GYM), MAP_NUM(MAP_RUSTBORO_CITY_GYM), WARP_ID_NONE, x, y);
++    else if ((gHoennMailbox.testArg >> 1) == 3)
++        SetWarpDestination(MAP_GROUP(MAP_ROUTE104), MAP_NUM(MAP_ROUTE104), WARP_ID_NONE, x, y);
++    else if ((gHoennMailbox.testArg >> 1) == 4)
++        SetWarpDestination(MAP_GROUP(MAP_GRANITE_CAVE_1F), MAP_NUM(MAP_GRANITE_CAVE_1F), WARP_ID_NONE, x, y);
++    else if ((gHoennMailbox.testArg >> 1) == 5)
++        SetWarpDestination(MAP_GROUP(MAP_ROUTE111), MAP_NUM(MAP_ROUTE111), WARP_ID_NONE, x, y);
++    else if ((gHoennMailbox.testArg >> 1) == 6)
++    {
++        FlagClear(FLAG_HIDE_ROUTE_103_RIVAL);
++        VarSet(VAR_STARTER_MON, (gHoennMailbox.testArg & 1) ? 1 : 0);
++        SetWarpDestination(MAP_GROUP(MAP_ROUTE103), MAP_NUM(MAP_ROUTE103), WARP_ID_NONE, x, y);
++    }
++    else if ((gHoennMailbox.testArg >> 1) == 7)
++        SetWarpDestination(MAP_GROUP(MAP_LITTLEROOT_TOWN), MAP_NUM(MAP_LITTLEROOT_TOWN), WARP_ID_NONE, x, y);
++    else
++        SetWarpDestination(MAP_GROUP(MAP_ROUTE101), MAP_NUM(MAP_ROUTE101), WARP_ID_NONE, x, y);
++    WarpIntoMap();
++    gFieldCallback = NULL;
++    gFieldCallback2 = NULL;
++    gMain.state = 0;
++    DoMapLoadLoop(&gMain.state);
++    SetFieldVBlankCallback();
++    SetMainCallback1(CB1_Overworld);
++    SetMainCallback2(CB2_Overworld);
++}
++
+ void CB2_NewGame(void)
+ {
+     FieldClearVBlankHBlankCallbacks();

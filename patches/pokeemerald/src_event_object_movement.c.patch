@@ -1,0 +1,25 @@
+--- a/src/event_object_movement.c
++++ b/src/event_object_movement.c
+@@ -29,6 +29,7 @@
+ #include "constants/mauville_old_man.h"
+ #include "constants/trainer_types.h"
+ #include "constants/union_room.h"
++#include "hoenn_social.h"
+ 
+ #define SPECIAL_LOCALIDS_START (min(LOCALID_CAMERA, \
+                                 min(LOCALID_PLAYER, \
+@@ -2368,7 +2369,13 @@
+ 
+ static const u8 *GetObjectEventScriptPointerByLocalIdAndMap(u8 localId, u8 mapNum, u8 mapGroup)
+ {
+-    return GetObjectEventTemplateByLocalIdAndMap(localId, mapNum, mapGroup)->script;
++    const struct ObjectEventTemplate *template = GetObjectEventTemplateByLocalIdAndMap(localId, mapNum, mapGroup);
++
++    // Remote players are spawned without a map template. A missing template
++    // used to be dereferenced here, which ran garbage text and softlocked.
++    if (template == NULL)
++        return HoennSocial_ScriptForLocalId(localId);
++    return template->script;
+ }
+ 
+ const u8 *GetObjectEventScriptPointerByObjectEventId(u8 objectEventId)

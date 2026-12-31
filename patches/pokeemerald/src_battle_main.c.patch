@@ -1,0 +1,107 @@
+--- a/src/battle_main.c
++++ b/src/battle_main.c
+@@ -56,10 +56,12 @@
+ #include "constants/items.h"
+ #include "constants/moves.h"
+ #include "constants/party_menu.h"
+-#include "constants/rgb.h"
++#include "hoenn_netplay.h"
+ #include "constants/songs.h"
+ #include "constants/trainers.h"
++#include "constants/rgb.h"
+ #include "cable_club.h"
++#include "hoenn_netplay.h"
+ 
+ extern const struct BgTemplate gBattleBgTemplates[];
+ extern const struct WindowTemplate *const gBattleWindowTemplates[];
+@@ -593,7 +595,12 @@
+     AllocateMonSpritesGfx();
+     RecordedBattle_ClearFrontierPassFlag();
+ 
+-    if (gBattleTypeFlags & BATTLE_TYPE_MULTI)
++    if (HoennNetplay_IsCoopBattle())
++    {
++        CB2_InitBattleInternal();
++        gBattleCommunication[MULTIUSE_STATE] = 0;
++    }
++    else if (gBattleTypeFlags & BATTLE_TYPE_MULTI)
+     {
+         if (gBattleTypeFlags & BATTLE_TYPE_RECORDED)
+         {
+@@ -694,9 +701,12 @@
+ 
+     if (!(gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_RECORDED)))
+     {
++        if (HoennNetplay_IsCoopBattle())
++            gRngValue = gHoennMailbox.battleSeed;
+         CreateNPCTrainerParty(&gEnemyParty[0], gTrainerBattleOpponent_A, TRUE);
+         if (gBattleTypeFlags & BATTLE_TYPE_TWO_OPPONENTS)
+             CreateNPCTrainerParty(&gEnemyParty[PARTY_SIZE / 2], gTrainerBattleOpponent_B, FALSE);
++        HoennNetplay_OnBattleInit();
+         SetWildMonHeldItem();
+     }
+ 
+@@ -2084,7 +2094,8 @@
+ void VBlankCB_Battle(void)
+ {
+     // Change gRngSeed every vblank unless the battle could be recorded.
+-    if (!(gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_RECORDED)))
++    if (!(gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_RECORDED))
++     && !HoennNetplay_IsCoopBattle())
+         Random();
+ 
+     SetGpuReg(REG_OFFSET_BG0HOFS, gBattle_BG0_X);
+@@ -3109,6 +3120,10 @@
+     gBattleScripting.animTargetsHit = 0;
+     gLeveledUpInBattle = 0;
+     gAbsentBattlerFlags = 0;
++    if (HoennNetplay_IsCoopBattle()
++     && (gBattleTypeFlags & BATTLE_TYPE_DOUBLE)
++     && GetMonData(&gEnemyParty[1], MON_DATA_SPECIES) == SPECIES_NONE)
++        gAbsentBattlerFlags |= (1 << B_BATTLER_3);
+     gBattleStruct->runTries = 0;
+     gBattleStruct->safariGoNearCounter = 0;
+     gBattleStruct->safariPkblThrowCounter = 0;
+@@ -3425,7 +3440,8 @@
+             gBattleMons[gActiveBattler].status2 = 0;
+         }
+ 
+-        if (GetBattlerPosition(gActiveBattler) == B_POSITION_PLAYER_LEFT)
++        if (GetBattlerPosition(gActiveBattler) == B_POSITION_PLAYER_LEFT
++         || (HoennNetplay_IsCoopBattle() && GetBattlerPosition(gActiveBattler) == B_POSITION_PLAYER_RIGHT))
+         {
+             BtlController_EmitDrawTrainerPic(B_COMM_TO_CONTROLLER);
+             MarkBattlerForControllerExec(gActiveBattler);
+@@ -3802,7 +3818,7 @@
+         {
+             BtlController_EmitIntroTrainerBallThrow(B_COMM_TO_CONTROLLER);
+             MarkBattlerForControllerExec(gActiveBattler);
+-            if (gBattleTypeFlags & (BATTLE_TYPE_MULTI))
++            if ((gBattleTypeFlags & (BATTLE_TYPE_MULTI)) || HoennNetplay_IsCoopBattle())
+             {
+                 gBattleMainFunc = BattleIntroPlayer2SendsOutMonAnimation;
+                 return;
+@@ -3902,6 +3918,7 @@
+     SpecialStatusesClear();
+     *(&gBattleStruct->absentBattlerFlags) = gAbsentBattlerFlags;
+     BattlePutTextOnWindow(gText_EmptyString3, B_WIN_MSG);
++    HoennNetplay_OnTurnStart();
+     gBattleMainFunc = HandleTurnActionSelectionState;
+     ResetSentPokesToOpponentValue();
+ 
+@@ -4009,6 +4026,7 @@
+ 
+     *(&gBattleStruct->absentBattlerFlags) = gAbsentBattlerFlags;
+     BattlePutTextOnWindow(gText_EmptyString3, B_WIN_MSG);
++    HoennNetplay_OnTurnStart();
+     gBattleMainFunc = HandleTurnActionSelectionState;
+     gRandomTurnNumber = Random();
+ 
+@@ -4538,6 +4556,7 @@
+     if (gBattleCommunication[ACTIONS_CONFIRMED_COUNT] == gBattlersCount)
+     {
+         RecordedBattle_CheckMovesetChanges(B_RECORD_MODE_RECORDING);
++        HoennNetplay_OnTurnResolved();
+         gBattleMainFunc = SetActionsAndBattlersTurnOrder;
+ 
+         if (gBattleTypeFlags & BATTLE_TYPE_INGAME_PARTNER)

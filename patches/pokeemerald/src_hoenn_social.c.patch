@@ -1,0 +1,1286 @@
+--- /dev/null
++++ b/src/hoenn_social.c
+@@ -0,0 +1,1283 @@
++#include "global.h"
++#include "battle.h"
++#include "battle_setup.h"
++#include "event_data.h"
++#include "event_object_movement.h"
++#include "evolution_scene.h"
++#include "field_player_avatar.h"
++#include "field_screen_effect.h"
++#include "fieldmap.h"
++#include "field_camera.h"
++#include "hoenn_netplay.h"
++#include "hoenn_social.h"
++#include "item.h"
++#include "main.h"
++#include "menu.h"
++#include "money.h"
++#include "overworld.h"
++#include "palette.h"
++#include "party_menu.h"
++#include "pokedex.h"
++#include "pokemon.h"
++#include "script.h"
++#include "script_pokemon_util.h"
++#include "sound.h"
++#include "sprite.h"
++#include "string_util.h"
++#include "task.h"
++#include "text.h"
++#include "trade.h"
++#include "window.h"
++#include "constants/battle.h"
++#include "constants/characters.h"
++#include "constants/event_object_movement.h"
++#include "constants/flags.h"
++#include "constants/global.h"
++#include "constants/items.h"
++#include "constants/maps.h"
++#include "constants/opponents.h"
++#include "constants/party_menu.h"
++#include "constants/pokemon.h"
++#include "constants/rgb.h"
++#include "constants/songs.h"
++#include "constants/species.h"
++#include "gba/defines.h"
++
++extern void DoInGameTradeScene(void);
++
++#define TAG_NAME 0x484E
++#define TAG_NAME_PAL 0x484E
++
++enum {
++    STEP_IDLE,
++    STEP_MENU,
++    STEP_WAIT_REPLY,
++    STEP_PICK,
++    STEP_WAIT_MON,
++    STEP_SCENE,
++    STEP_WAIT_PEER,
++    STEP_BATTLE_WAIT,
++    STEP_YESNO,
++    STEP_MSG,
++    STEP_DONE
++};
++
++static EWRAM_DATA u8 sStep = STEP_IDLE;
++static EWRAM_DATA u8 sAction = HOENN_SOCIAL_NONE;
++static EWRAM_DATA u8 sIncoming = 0;
++static EWRAM_DATA u8 sWindow = WINDOW_NONE;
++static EWRAM_DATA u8 sYesWindow = WINDOW_NONE;
++static EWRAM_DATA u16 sWait = 0;
++static EWRAM_DATA u16 sOfferToken = 0;
++static EWRAM_DATA u8 sTradeSlot = 0;
++static EWRAM_DATA u8 sSceneStarted = 0;
++static EWRAM_DATA u8 sSceneSawFade = 0;
++static EWRAM_DATA u8 sPickStarted = 0;
++static EWRAM_DATA u8 sPickSawFade = 0;
++static EWRAM_DATA u32 sExpectPersonality = 0;
++static EWRAM_DATA u8 sLastOfferSeq[HOENN_REMOTE_COUNT] = {0};
++static EWRAM_DATA u8 sNameSprite[HOENN_REMOTE_COUNT] = {0xFF, 0xFF, 0xFF};
++static EWRAM_DATA u8 sNameTiles[HOENN_REMOTE_COUNT][0x400] = {0};
++static EWRAM_DATA u8 sFriendly = 0;
++static EWRAM_DATA u8 sFriendlyStarted = 0;
++static EWRAM_DATA u8 sFriendlyGender = 0;
++static EWRAM_DATA u8 sFriendlyName[PLAYER_NAME_LENGTH + 1] = {0};
++static EWRAM_DATA struct Pokemon sSavedParty[PARTY_SIZE] = {0};
++static EWRAM_DATA u8 sSavedCount = 0;
++static EWRAM_DATA u32 sSavedMoney = 0;
++static EWRAM_DATA s16 sSavedX = 0;
++static EWRAM_DATA s16 sSavedY = 0;
++static EWRAM_DATA u8 sWarpPending = 0;
++static EWRAM_DATA u8 sSocialCleared = 0;
++static EWRAM_DATA u8 sMsg[48] = {0};
++
++static const u8 sTextTrade[] = _("TRADE");
++static const u8 sTextBattle[] = _("BATTLE");
++static const u8 sTextFollow[] = _("FOLLOW");
++static const u8 sTextCancel[] = _("CANCEL");
++static const u8 sTextStop[] = _("STOP");
++
++static const struct MenuAction sMenuActions[] = {
++    {sTextTrade, {NULL}},
++    {sTextBattle, {NULL}},
++    {sTextFollow, {NULL}},
++    {sTextCancel, {NULL}},
++};
++
++static const struct WindowTemplate sMenuWindow = {
++    .bg = 0,
++    .tilemapLeft = 1,
++    .tilemapTop = 1,
++    .width = 9,
++    .height = 8,
++    .paletteNum = 15,
++    .baseBlock = 0x100,
++};
++
++static const struct WindowTemplate sYesWindowTemplate = {
++    .bg = 0,
++    .tilemapLeft = 21,
++    .tilemapTop = 7,
++    .width = 6,
++    .height = 4,
++    .paletteNum = 15,
++    .baseBlock = 0x160,
++};
++
++static const struct WindowTemplate sMsgWindow = {
++    .bg = 0,
++    .tilemapLeft = 1,
++    .tilemapTop = 15,
++    .width = 28,
++    .height = 4,
++    .paletteNum = 15,
++    .baseBlock = 0x1A0,
++};
++
++static const struct OamData sNameOam = {
++    .shape = SPRITE_SHAPE(64x32),
++    .size = SPRITE_SIZE(64x32),
++    .priority = 1,
++};
++
++static const union AnimCmd sNameAnim[] = {
++    ANIMCMD_FRAME(0, 0),
++    ANIMCMD_END,
++};
++
++static const union AnimCmd *const sNameAnims[] = {
++    sNameAnim,
++};
++
++static const u16 sNamePalData[16] = {
++    RGB(0, 0, 0),
++    RGB(31, 31, 31),
++    RGB(2, 2, 4),
++    RGB(0, 0, 0),
++};
++
++static const struct SpritePalette sNamePal = {
++    sNamePalData, TAG_NAME_PAL
++};
++
++// 5x7 glyphs for A-Z, 0-9, and space. Each row is five bits, high bit leftmost.
++static const u8 sGlyphs[][7] = {
++    {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}, // A
++    {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E},
++    {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E},
++    {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E},
++    {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F},
++    {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10},
++    {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0E},
++    {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11},
++    {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E},
++    {0x01, 0x01, 0x01, 0x01, 0x11, 0x11, 0x0E},
++    {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11},
++    {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F},
++    {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11},
++    {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11},
++    {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E},
++    {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10},
++    {0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D},
++    {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11},
++    {0x0E, 0x11, 0x10, 0x0E, 0x01, 0x11, 0x0E},
++    {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04},
++    {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E},
++    {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04},
++    {0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11},
++    {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11},
++    {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04},
++    {0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F}, // Z
++    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, // 0
++    {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
++    {0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F},
++    {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E},
++    {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02},
++    {0x1F, 0x10, 0x10, 0x1E, 0x01, 0x01, 0x1E},
++    {0x0E, 0x10, 0x10, 0x1E, 0x11, 0x11, 0x0E},
++    {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
++    {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E},
++    {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x01, 0x0E},
++};
++
++static void SpriteCB_NameTag(struct Sprite *sprite);
++static s16 Abs(s16 value);
++
++static EWRAM_DATA struct SpriteTemplate sNameTemplates[HOENN_REMOTE_COUNT] = {0};
++
++static u16 ScaledWait(u16 frames)
++{
++    u8 speed = gHoennMailbox.localSpeed;
++    if (speed < 1 || speed > 5)
++        speed = 1;
++    return frames * speed;
++}
++
++static void CopyBytes(void *dst, const void *src, u16 size)
++{
++    u16 i;
++    u8 *out = dst;
++    const u8 *in = src;
++
++    for (i = 0; i < size; i++)
++        out[i] = in[i];
++}
++
++static void Encode(u8 *dst, const u8 *src)
++{
++    u8 i = 0;
++    u8 out = 0;
++
++    while (src[i] != 0 && out < 46)
++    {
++        u8 c = src[i];
++        if (c >= 'A' && c <= 'Z')
++            dst[out] = CHAR_A + (c - 'A');
++        else if (c >= 'a' && c <= 'z')
++            dst[out] = CHAR_a + (c - 'a');
++        else if (c >= '0' && c <= '9')
++            dst[out] = CHAR_0 + (c - '0');
++        else if (c == ' ')
++            dst[out] = CHAR_SPACE;
++        else if (c == '?')
++            dst[out] = CHAR_QUESTION_MARK;
++        else if (c == '!')
++            dst[out] = CHAR_EXCL_MARK;
++        else if (c == '.')
++            dst[out] = CHAR_PERIOD;
++        else if (c == '\'')
++            dst[out] = CHAR_SGL_QUOTE_RIGHT;
++        else if (c == 0xC3 && src[i + 1] == 0xA9)
++        {
++            dst[out] = CHAR_e_ACUTE;
++            i++;
++        }
++        else
++            dst[out] = CHAR_SPACE;
++        i++;
++        out++;
++    }
++    dst[out] = EOS;
++}
++
++static void CloseWindows(void)
++{
++    if (sWindow != WINDOW_NONE)
++    {
++        ClearStdWindowAndFrame(sWindow, TRUE);
++        RemoveWindow(sWindow);
++        sWindow = WINDOW_NONE;
++    }
++    if (sYesWindow != WINDOW_NONE)
++    {
++        ClearStdWindowAndFrame(sYesWindow, TRUE);
++        RemoveWindow(sYesWindow);
++        sYesWindow = WINDOW_NONE;
++    }
++}
++
++static void ShowMessage(const u8 *ascii)
++{
++    CloseWindows();
++    Encode(sMsg, ascii);
++    sWindow = AddWindow(&sMsgWindow);
++    DrawStdWindowFrame(sWindow, FALSE);
++    FillWindowPixelBuffer(sWindow, PIXEL_FILL(1));
++    AddTextPrinterParameterized(sWindow, FONT_NORMAL, sMsg, 2, 2, TEXT_SKIP_DRAW, NULL);
++    CopyWindowToVram(sWindow, COPYWIN_FULL);
++    sStep = STEP_MSG;
++    sWait = 0;
++}
++
++static u8 SlotForToken(u16 token)
++{
++    u8 i;
++
++    if (token == 0)
++        return HOENN_REMOTE_COUNT;
++    for (i = 0; i < HOENN_REMOTE_COUNT; i++)
++    {
++        if (gHoennMailbox.remoteToken[i] == token && gHoennMailbox.remotes[i].active)
++            return i;
++    }
++    return HOENN_REMOTE_COUNT;
++}
++
++static struct HoennSocialPeer *PeerAt(u8 slot)
++{
++    return (struct HoennSocialPeer *)&gHoennMailbox.peerSocial[slot];
++}
++
++static void ClearSocial(void)
++{
++    gHoennMailbox.socialAction = HOENN_SOCIAL_NONE;
++    gHoennMailbox.socialTarget = 0;
++    gHoennMailbox.socialState = HOENN_SOCIAL_IDLE;
++    gHoennMailbox.tradeReady = 0;
++    gHoennMailbox.tradeConfirm = 0;
++    gHoennMailbox.socialPad = 0;
++    gHoennMailbox.friendlyBattle = 0;
++    sAction = HOENN_SOCIAL_NONE;
++    sIncoming = 0;
++    sSceneStarted = 0;
++    sSceneSawFade = 0;
++    sPickStarted = 0;
++    sPickSawFade = 0;
++    sExpectPersonality = 0;
++    sFriendlyStarted = 0;
++}
++
++static void PublishOffer(u8 action, u16 target)
++{
++    gHoennMailbox.socialSeq++;
++    if (gHoennMailbox.socialSeq == 0)
++        gHoennMailbox.socialSeq = 1;
++    gHoennMailbox.socialAction = action;
++    gHoennMailbox.socialTarget = target;
++    gHoennMailbox.socialState = HOENN_SOCIAL_OFFER;
++    gHoennMailbox.tradeReady = 0;
++    gHoennMailbox.tradeConfirm = 0;
++}
++
++static bool8 PartnerGone(u16 token)
++{
++    return SlotForToken(token) == HOENN_REMOTE_COUNT;
++}
++
++static u8 CountParty(void)
++{
++    u8 i;
++    u8 count = 0;
++
++    for (i = 0; i < PARTY_SIZE; i++)
++    {
++        if (GetMonData(&gPlayerParty[i], MON_DATA_SPECIES) != SPECIES_NONE)
++            count++;
++    }
++    return count;
++}
++
++static void PublishTradeMon(u8 slot)
++{
++    u8 mail = MAIL_NONE;
++
++    CopyBytes((void *)gHoennMailbox.tradeMon, &gPlayerParty[slot], sizeof(struct Pokemon));
++    // Mail indices belong to the sender's save. The receiver must not inherit them.
++    SetMonData((struct Pokemon *)gHoennMailbox.tradeMon, MON_DATA_MAIL, &mail);
++    gHoennMailbox.tradeSlot = slot;
++    gHoennMailbox.tradeReady = 1;
++}
++
++static void BeginTradeScene(u8 slot, u8 peerSlot)
++{
++    struct Pokemon *received = (struct Pokemon *)PeerAt(peerSlot)->tradeMon;
++    u8 mail = MAIL_NONE;
++
++    ZeroEnemyPartyMons();
++    CopyBytes(&gEnemyParty[0], received, sizeof(struct Pokemon));
++    SetMonData(&gEnemyParty[0], MON_DATA_MAIL, &mail);
++    gEnemyPartyCount = 1;
++    gSpecialVar_0x8005 = slot;
++    sTradeSlot = slot;
++    sExpectPersonality = GetMonData(&gEnemyParty[0], MON_DATA_PERSONALITY);
++    // The other side may clear its offer only after this copy is done.
++    gHoennMailbox.tradeConfirm = 1;
++    // trade.c reads this so the scene names the real partner, not an NPC trade.
++    gHoennMailbox.socialPad = 1;
++    sSceneStarted = 1;
++    sSceneSawFade = 0;
++    sStep = STEP_SCENE;
++    DoInGameTradeScene();
++}
++
++static void SaveFriendlyState(void)
++{
++    u8 i;
++
++    sSavedCount = gPlayerPartyCount;
++    for (i = 0; i < PARTY_SIZE; i++)
++        CopyBytes(&sSavedParty[i], &gPlayerParty[i], sizeof(struct Pokemon));
++    sSavedMoney = GetMoney(&gSaveBlock1Ptr->money);
++    sSavedX = gSaveBlock1Ptr->pos.x;
++    sSavedY = gSaveBlock1Ptr->pos.y;
++}
++
++static void RememberFriendlyOpponent(u8 slot)
++{
++    u8 i;
++    struct HoennRemote *remote;
++
++    if (slot >= HOENN_REMOTE_COUNT)
++        return;
++    remote = (struct HoennRemote *)&gHoennMailbox.remotes[slot];
++    sFriendlyGender = remote->gender;
++    for (i = 0; i < PLAYER_NAME_LENGTH; i++)
++        sFriendlyName[i] = remote->name[i];
++    sFriendlyName[PLAYER_NAME_LENGTH] = EOS;
++}
++
++static void StartFriendlyBattle(u8 slot)
++{
++    u8 i;
++    u8 count = 0;
++
++    RememberFriendlyOpponent(slot);
++    SaveFriendlyState();
++    ZeroEnemyPartyMons();
++    for (i = 0; i < PARTY_SIZE; i++)
++    {
++        CopyBytes(&gEnemyParty[i], (void *)&gHoennMailbox.peerParty[i], sizeof(struct Pokemon));
++        if (GetMonData(&gEnemyParty[i], MON_DATA_SPECIES) != SPECIES_NONE)
++            count++;
++    }
++    if (count == 0)
++    {
++        ShowMessage((const u8 *)"You have no POKéMON to battle.");
++        ClearSocial();
++        return;
++    }
++    gEnemyPartyCount = count;
++    sFriendly = 1;
++    sFriendlyStarted = 1;
++    gHoennMailbox.friendlyBattle = 1;
++    LockPlayerFieldControls();
++    FreezeObjectEvents();
++    StopPlayerAvatar();
++    // Rival trainer data supplies the Brendan or May battle sprite.
++    // The battle text uses the other player's own name.
++    gTrainerBattleOpponent_A = sFriendlyGender ? TRAINER_MAY_ROUTE_103_TREECKO : TRAINER_BRENDAN_ROUTE_103_TREECKO;
++    gBattleTypeFlags = BATTLE_TYPE_TRAINER;
++    BattleSetup_StartFriendlyBattle();
++    sStep = STEP_DONE;
++}
++
++static void OpenMenu(void)
++{
++    CloseWindows();
++    sWindow = AddWindow(&sMenuWindow);
++    DrawStdWindowFrame(sWindow, FALSE);
++    PrintMenuTable(sWindow, 4, sMenuActions);
++    InitMenuInUpperLeftCornerNormal(sWindow, 4, 0);
++    CopyWindowToVram(sWindow, COPYWIN_FULL);
++    sStep = STEP_MENU;
++}
++
++static void OpenYesNo(const u8 *ascii)
++{
++    CloseWindows();
++    Encode(sMsg, ascii);
++    sWindow = AddWindow(&sMsgWindow);
++    DrawStdWindowFrame(sWindow, FALSE);
++    FillWindowPixelBuffer(sWindow, PIXEL_FILL(1));
++    AddTextPrinterParameterized(sWindow, FONT_NORMAL, sMsg, 2, 2, TEXT_SKIP_DRAW, NULL);
++    CopyWindowToVram(sWindow, COPYWIN_FULL);
++    CreateYesNoMenu(&sYesWindowTemplate, 0x214, 15, 0);
++    sYesWindow = WINDOW_NONE;
++    sStep = STEP_YESNO;
++}
++
++static u8 InteractSlot(void)
++{
++    u8 localId;
++
++    if (gSelectedObjectEvent >= OBJECT_EVENTS_COUNT)
++        return HOENN_REMOTE_COUNT;
++    localId = gObjectEvents[gSelectedObjectEvent].localId;
++    if (localId < HOENN_LOCALID_BASE || localId >= HOENN_LOCALID_BASE + HOENN_REMOTE_COUNT)
++        return HOENN_REMOTE_COUNT;
++    return localId - HOENN_LOCALID_BASE;
++}
++
++const u8 *HoennSocial_ScriptForLocalId(u8 localId)
++{
++    if (localId >= HOENN_LOCALID_BASE && localId < HOENN_LOCALID_BASE + HOENN_REMOTE_COUNT)
++        return HoennScript_RemotePlayer;
++    return HoennScript_SafeEnd;
++}
++
++bool8 HoennSocial_InteractNative(void)
++{
++    u8 slot;
++    u16 token;
++    s8 input;
++    struct HoennSocialPeer *peer;
++
++    if (sStep == STEP_IDLE)
++    {
++        slot = InteractSlot();
++        if (slot >= HOENN_REMOTE_COUNT || gHoennMailbox.remoteToken[slot] == 0)
++        {
++            ShowMessage((const u8 *)"The other TRAINER is busy.");
++            return FALSE;
++        }
++        if (gHoennMailbox.remotes[slot].inBattle)
++        {
++            ShowMessage((const u8 *)"The other TRAINER is battling.");
++            return FALSE;
++        }
++        sAction = HOENN_SOCIAL_NONE;
++        sIncoming = 0;
++        OpenMenu();
++        return FALSE;
++    }
++
++    if (sStep == STEP_MENU)
++    {
++        input = Menu_ProcessInputNoWrap();
++        if (input == MENU_NOTHING_CHOSEN)
++            return FALSE;
++        CloseWindows();
++        if (input == MENU_B_PRESSED || input == 3)
++        {
++            sStep = STEP_DONE;
++            return TRUE;
++        }
++        slot = InteractSlot();
++        token = (slot < HOENN_REMOTE_COUNT) ? gHoennMailbox.remoteToken[slot] : 0;
++        if (token == 0)
++        {
++            ShowMessage((const u8 *)"The other TRAINER left.");
++            return FALSE;
++        }
++        if (input == 2 && gHoennMailbox.partnerToken == token)
++        {
++            gHoennMailbox.partnerToken = 0;
++            gHoennMailbox.followRole = HOENN_FOLLOW_NONE;
++            PublishOffer(HOENN_SOCIAL_UNFOLLOW, token);
++            gHoennMailbox.socialState = HOENN_SOCIAL_ACCEPT;
++            ShowMessage((const u8 *)"You stopped following.");
++            return FALSE;
++        }
++        sAction = (input == 0) ? HOENN_SOCIAL_TRADE : (input == 1) ? HOENN_SOCIAL_BATTLE : HOENN_SOCIAL_FOLLOW;
++        PublishOffer(sAction, token);
++        ShowMessage((const u8 *)"Waiting for an answer...");
++        sStep = STEP_WAIT_REPLY;
++        sWait = 0;
++        return FALSE;
++    }
++
++    if (sStep == STEP_WAIT_REPLY)
++    {
++        slot = SlotForToken(gHoennMailbox.socialTarget);
++        sWait++;
++        if (slot == HOENN_REMOTE_COUNT || sWait > ScaledWait(1800))
++        {
++            gHoennMailbox.socialState = HOENN_SOCIAL_CANCEL;
++            ShowMessage((const u8 *)"There was no answer.");
++            return FALSE;
++        }
++        peer = PeerAt(slot);
++        if (peer->state == HOENN_SOCIAL_DECLINE || peer->state == HOENN_SOCIAL_CANCEL)
++        {
++            ShowMessage((const u8 *)"The other TRAINER declined.");
++            return FALSE;
++        }
++        if (peer->state == HOENN_SOCIAL_ACCEPT && peer->target == gHoennMailbox.localToken)
++        {
++            gHoennMailbox.socialState = HOENN_SOCIAL_ACCEPT;
++            CloseWindows();
++            if (sAction == HOENN_SOCIAL_FOLLOW)
++            {
++                gHoennMailbox.partnerToken = gHoennMailbox.socialTarget;
++                gHoennMailbox.followRole = HOENN_FOLLOW_LEADER;
++                ShowMessage((const u8 *)"They will follow you!");
++                return FALSE;
++            }
++            if (sAction == HOENN_SOCIAL_BATTLE)
++            {
++                gHoennMailbox.friendlyBattle = 1;
++                sStep = STEP_BATTLE_WAIT;
++                sWait = 0;
++                return FALSE;
++            }
++            if (CountParty() == 0)
++            {
++                ShowMessage((const u8 *)"You have no POKéMON to trade.");
++                return FALSE;
++            }
++            sPickStarted = 0;
++            sPickSawFade = 0;
++            sStep = STEP_PICK;
++            return FALSE;
++        }
++        return FALSE;
++    }
++
++    if (sStep == STEP_PICK)
++    {
++        if (!sPickStarted)
++        {
++            sPickStarted = 1;
++            sPickSawFade = 0;
++            // 0xFFFF means the party menu has not written a choice yet.
++            // The fade can finish a frame before that menu takes over, and
++            // this native still runs on that frame.
++            gSpecialVar_0x8004 = 0xFFFF;
++            ChoosePartyMon();
++            return FALSE;
++        }
++        if (gSpecialVar_0x8004 == 0xFFFF)
++            return FALSE;
++        if (gMain.callback2 != CB2_Overworld || gPaletteFade.active)
++            return FALSE;
++        if (gSpecialVar_0x8004 >= PARTY_SIZE
++         || GetMonData(&gPlayerParty[gSpecialVar_0x8004], MON_DATA_SPECIES) == SPECIES_NONE)
++        {
++            gHoennMailbox.socialState = HOENN_SOCIAL_CANCEL;
++            ShowMessage((const u8 *)"The trade was canceled.");
++            return FALSE;
++        }
++        if (GetMonData(&gPlayerParty[gSpecialVar_0x8004], MON_DATA_IS_EGG))
++        {
++            sPickStarted = 0;
++            sPickSawFade = 0;
++            ShowMessage((const u8 *)"An EGG can't be traded.");
++            sStep = STEP_PICK;
++            return FALSE;
++        }
++        PublishTradeMon(gSpecialVar_0x8004);
++        sStep = STEP_WAIT_MON;
++        sWait = 0;
++        return FALSE;
++    }
++
++    if (sStep == STEP_WAIT_MON)
++    {
++        slot = SlotForToken(gHoennMailbox.socialTarget != 0 ? gHoennMailbox.socialTarget : gHoennMailbox.partnerToken);
++        if (sIncoming)
++            slot = SlotForToken(sOfferToken);
++        sWait++;
++        if (slot == HOENN_REMOTE_COUNT || sWait > ScaledWait(3600))
++        {
++            gHoennMailbox.socialState = HOENN_SOCIAL_CANCEL;
++            ShowMessage((const u8 *)"The trade was canceled.");
++            return FALSE;
++        }
++        peer = PeerAt(slot);
++        if (peer->state == HOENN_SOCIAL_CANCEL || peer->state == HOENN_SOCIAL_DECLINE)
++        {
++            ShowMessage((const u8 *)"The trade was canceled.");
++            return FALSE;
++        }
++        if (peer->tradeReady)
++        {
++            struct Pokemon offered;
++            CopyBytes(&offered, peer->tradeMon, sizeof(offered));
++            if (GetMonData(&offered, MON_DATA_SPECIES) != SPECIES_NONE)
++            {
++                CloseWindows();
++                BeginTradeScene(gHoennMailbox.tradeSlot, slot);
++                return FALSE;
++            }
++        }
++        return FALSE;
++    }
++
++    if (sStep == STEP_SCENE)
++    {
++        // DoInGameTradeScene fades out, then a task switches to the trade
++        // callback. The field can still be current for a frame after the fade,
++        // before any Pokemon has been swapped. TradeMons writes the received
++        // personality into the traded slot, and evolution does not change it.
++        if (!sSceneStarted)
++            return FALSE;
++        if (GetMonData(&gPlayerParty[sTradeSlot], MON_DATA_PERSONALITY) != sExpectPersonality)
++            return FALSE;
++        if (gMain.callback2 != CB2_Overworld || gPaletteFade.active)
++            return FALSE;
++        sStep = STEP_WAIT_PEER;
++        sWait = 0;
++        return FALSE;
++    }
++
++    if (sStep == STEP_WAIT_PEER)
++    {
++        // Keep the offered Pokemon published until the partner has copied it.
++        slot = SlotForToken(gHoennMailbox.socialTarget != 0 ? gHoennMailbox.socialTarget : gHoennMailbox.partnerToken);
++        if (sIncoming)
++            slot = SlotForToken(sOfferToken);
++        sWait++;
++        if (slot == HOENN_REMOTE_COUNT || sWait > ScaledWait(3600))
++        {
++            ClearSocial();
++            sStep = STEP_DONE;
++            return TRUE;
++        }
++        peer = PeerAt(slot);
++        if (peer->tradeConfirm || peer->state == HOENN_SOCIAL_IDLE)
++        {
++            ClearSocial();
++            sStep = STEP_DONE;
++            return TRUE;
++        }
++        return FALSE;
++    }
++
++    if (sStep == STEP_BATTLE_WAIT)
++    {
++        slot = SlotForToken(sIncoming ? sOfferToken : gHoennMailbox.socialTarget);
++        sWait++;
++        if (slot == HOENN_REMOTE_COUNT || sWait > ScaledWait(1800))
++        {
++            ShowMessage((const u8 *)"The battle was canceled.");
++            return FALSE;
++        }
++        peer = PeerAt(slot);
++        if (peer->friendlyBattle && gHoennMailbox.peerPartyCount > 0)
++        {
++            CloseWindows();
++            StartFriendlyBattle(slot);
++            return FALSE;
++        }
++        return FALSE;
++    }
++
++    if (sStep == STEP_MSG)
++    {
++        if (JOY_NEW(A_BUTTON) || JOY_NEW(B_BUTTON) || ++sWait > ScaledWait(90))
++        {
++            CloseWindows();
++            ClearSocial();
++            sStep = STEP_DONE;
++            return TRUE;
++        }
++        return FALSE;
++    }
++
++    if (sStep == STEP_DONE)
++    {
++        sStep = STEP_IDLE;
++        return TRUE;
++    }
++
++    return TRUE;
++}
++
++bool8 HoennSocial_IncomingNative(void)
++{
++    u8 slot;
++    s8 input;
++    struct HoennSocialPeer *peer;
++    const u8 *prompt;
++
++    if (sStep == STEP_IDLE)
++    {
++        slot = SlotForToken(sOfferToken);
++        if (slot == HOENN_REMOTE_COUNT)
++        {
++            sStep = STEP_DONE;
++            return TRUE;
++        }
++        peer = PeerAt(slot);
++        sAction = peer->action;
++        sIncoming = 1;
++        if (sAction == HOENN_SOCIAL_TRADE)
++            prompt = (const u8 *)"Would you like to trade?";
++        else if (sAction == HOENN_SOCIAL_BATTLE)
++            prompt = (const u8 *)"Would you like to battle?";
++        else
++            prompt = (const u8 *)"Would you like to follow them?";
++        OpenYesNo(prompt);
++        return FALSE;
++    }
++
++    if (sStep == STEP_YESNO)
++    {
++        input = Menu_ProcessInputNoWrapClearOnChoose();
++        if (input == MENU_NOTHING_CHOSEN)
++            return FALSE;
++        CloseWindows();
++        slot = SlotForToken(sOfferToken);
++        if (input != 0 || slot == HOENN_REMOTE_COUNT)
++        {
++            gHoennMailbox.socialState = HOENN_SOCIAL_DECLINE;
++            gHoennMailbox.socialTarget = sOfferToken;
++            ShowMessage((const u8 *)"You declined.");
++            return FALSE;
++        }
++        gHoennMailbox.socialState = HOENN_SOCIAL_ACCEPT;
++        gHoennMailbox.socialTarget = sOfferToken;
++        gHoennMailbox.socialAction = sAction;
++        if (sAction == HOENN_SOCIAL_FOLLOW)
++        {
++            gHoennMailbox.partnerToken = sOfferToken;
++            gHoennMailbox.followRole = HOENN_FOLLOW_FOLLOWER;
++            ShowMessage((const u8 *)"You started following!");
++            return FALSE;
++        }
++        if (sAction == HOENN_SOCIAL_BATTLE)
++        {
++            gHoennMailbox.friendlyBattle = 1;
++            sStep = STEP_BATTLE_WAIT;
++            sWait = 0;
++            return FALSE;
++        }
++        if (CountParty() == 0)
++        {
++            gHoennMailbox.socialState = HOENN_SOCIAL_CANCEL;
++            ShowMessage((const u8 *)"You have no POKéMON to trade.");
++            return FALSE;
++        }
++        sPickStarted = 0;
++        sPickSawFade = 0;
++        sStep = STEP_PICK;
++        return FALSE;
++    }
++
++    return HoennSocial_InteractNative();
++}
++
++static void ApplyStoryFrom(u8 slot)
++{
++    u8 i;
++    u8 bit;
++    struct HoennSocialPeer *peer = PeerAt(slot);
++
++    for (i = 0; i < NUM_BADGES; i++)
++    {
++        if (peer->badges & (1 << i))
++            FlagSet(FLAG_BADGE01_GET + i);
++    }
++    for (i = 0; i < HOENN_TRAINER_FLAG_BYTES; i++)
++    {
++        for (bit = 0; bit < 8; bit++)
++        {
++            u16 flag = TRAINER_FLAGS_START + i * 8 + bit;
++            if (flag > TRAINER_FLAGS_END)
++                break;
++            if (peer->trainerFlags[i] & (1 << bit))
++                FlagSet(flag);
++        }
++    }
++}
++
++static EWRAM_DATA u8 sStoryFlags[HOENN_TRAINER_FLAG_BYTES] = {0};
++
++void HoennSocial_PublishStory(void)
++{
++    u16 i;
++    u8 bit;
++    u8 badges = 0;
++    u8 *flags = sStoryFlags;
++
++    for (i = 0; i < NUM_BADGES; i++)
++    {
++        if (FlagGet(FLAG_BADGE01_GET + i))
++            badges |= (1 << i);
++    }
++    for (i = 0; i < HOENN_TRAINER_FLAG_BYTES; i++)
++        flags[i] = 0;
++    for (i = 0; i < MAX_TRAINERS_COUNT; i++)
++    {
++        if (FlagGet(TRAINER_FLAGS_START + i))
++        {
++            bit = i & 7;
++            flags[i >> 3] |= (1 << bit);
++        }
++    }
++    gHoennMailbox.storyBadges = badges;
++    CopyBytes((void *)gHoennMailbox.trainerFlags, flags, HOENN_TRAINER_FLAG_BYTES);
++}
++
++static void UpdateFollow(void)
++{
++    u8 slot;
++    struct HoennRemote *remote;
++    s16 dx;
++    s16 dy;
++    u8 dir;
++
++    if (gHoennMailbox.followRole != HOENN_FOLLOW_FOLLOWER)
++    {
++        sWarpPending = 0;
++        return;
++    }
++    if (!gHoennMailbox.localInOverworld || gMain.inBattle || ScriptContext_IsEnabled() || gMain.callback2 != CB2_Overworld)
++        return;
++    if (JOY_NEW(DPAD_UP) || JOY_NEW(DPAD_DOWN) || JOY_NEW(DPAD_LEFT) || JOY_NEW(DPAD_RIGHT) || JOY_NEW(B_BUTTON))
++    {
++        gHoennMailbox.followRole = HOENN_FOLLOW_NONE;
++        gHoennMailbox.partnerToken = 0;
++        return;
++    }
++
++    slot = SlotForToken(gHoennMailbox.partnerToken);
++    if (slot == HOENN_REMOTE_COUNT)
++    {
++        gHoennMailbox.followRole = HOENN_FOLLOW_NONE;
++        gHoennMailbox.partnerToken = 0;
++        return;
++    }
++    remote = (struct HoennRemote *)&gHoennMailbox.remotes[slot];
++    if (remote->mapGroup != gSaveBlock1Ptr->location.mapGroup
++     || remote->mapNum != gSaveBlock1Ptr->location.mapNum)
++    {
++        if (!sWarpPending && !ArePlayerFieldControlsLocked())
++        {
++            sWarpPending = 1;
++            SetWarpDestination(remote->mapGroup, remote->mapNum, -1, remote->x, remote->y);
++            DoWarp();
++        }
++        return;
++    }
++    sWarpPending = 0;
++    if (ArePlayerFieldControlsLocked())
++        return;
++    if (gPlayerAvatar.objectEventId >= OBJECT_EVENTS_COUNT)
++        return;
++    if (gPlayerAvatar.runningState == MOVING)
++        return;
++
++    dx = remote->x - gSaveBlock1Ptr->pos.x;
++    dy = remote->y - gSaveBlock1Ptr->pos.y;
++    if (dx == 0 && dy == 0)
++        return;
++    if (dx < 0)
++        dx = -dx;
++    if (dy < 0)
++        dy = -dy;
++    if (dx + dy <= 1)
++        return;
++
++    if (Abs(remote->x - gSaveBlock1Ptr->pos.x) >= Abs(remote->y - gSaveBlock1Ptr->pos.y))
++        dir = (remote->x > gSaveBlock1Ptr->pos.x) ? DIR_EAST : DIR_WEST;
++    else
++        dir = (remote->y > gSaveBlock1Ptr->pos.y) ? DIR_SOUTH : DIR_NORTH;
++    PlayerWalkNormal(dir);
++}
++
++static s16 Abs(s16 value)
++{
++    return value < 0 ? -value : value;
++}
++
++void HoennSocial_Tick(void)
++{
++    u8 i;
++    struct HoennSocialPeer *peer;
++
++    if (gHoennMailbox.magic != HOENN_MAILBOX_MAGIC || !gHoennMailbox.clientReady)
++        return;
++    if (gSaveBlock1Ptr == NULL || gSaveBlock2Ptr == NULL)
++        return;
++
++    if (!sSocialCleared)
++    {
++        gHoennMailbox.partnerToken = 0;
++        gHoennMailbox.socialSeq = 0;
++        gHoennMailbox.socialAction = 0;
++        gHoennMailbox.socialTarget = 0;
++        gHoennMailbox.socialState = 0;
++        gHoennMailbox.tradeReady = 0;
++        gHoennMailbox.followRole = HOENN_FOLLOW_NONE;
++        gHoennMailbox.friendlyBattle = 0;
++        sSocialCleared = 1;
++    }
++
++    HoennSocial_PublishStory();
++
++    // The leader learns the follower from the follower's partner token.
++    if (gHoennMailbox.followRole != HOENN_FOLLOW_FOLLOWER)
++    {
++        u8 found = 0;
++        for (i = 0; i < HOENN_REMOTE_COUNT; i++)
++        {
++            peer = PeerAt(i);
++            if (gHoennMailbox.remotes[i].active
++             && peer->partnerToken == gHoennMailbox.localToken
++             && peer->followRole == HOENN_FOLLOW_FOLLOWER
++             && gHoennMailbox.localToken != 0)
++            {
++                gHoennMailbox.partnerToken = peer->token ? peer->token : gHoennMailbox.remoteToken[i];
++                gHoennMailbox.followRole = HOENN_FOLLOW_LEADER;
++                found = 1;
++                break;
++            }
++        }
++        if (!found && gHoennMailbox.followRole == HOENN_FOLLOW_LEADER)
++        {
++            gHoennMailbox.followRole = HOENN_FOLLOW_NONE;
++            gHoennMailbox.partnerToken = 0;
++        }
++    }
++
++    if (gHoennMailbox.partnerToken != 0)
++    {
++        u8 slot = SlotForToken(gHoennMailbox.partnerToken);
++        if (slot != HOENN_REMOTE_COUNT && !gMain.inBattle)
++            ApplyStoryFrom(slot);
++        else if (slot == HOENN_REMOTE_COUNT && gHoennMailbox.followRole == HOENN_FOLLOW_FOLLOWER)
++        {
++            gHoennMailbox.followRole = HOENN_FOLLOW_NONE;
++            gHoennMailbox.partnerToken = 0;
++        }
++    }
++
++    if (gHoennMailbox.followRole == HOENN_FOLLOW_FOLLOWER)
++    {
++        u8 slot = SlotForToken(gHoennMailbox.partnerToken);
++        if (slot != HOENN_REMOTE_COUNT)
++        {
++            peer = PeerAt(slot);
++            if (peer->action == HOENN_SOCIAL_UNFOLLOW)
++            {
++                gHoennMailbox.followRole = HOENN_FOLLOW_NONE;
++                gHoennMailbox.partnerToken = 0;
++            }
++        }
++    }
++
++    UpdateFollow();
++
++    if (sStep != STEP_IDLE || ScriptContext_IsEnabled() || gMain.inBattle)
++        return;
++    if (gMain.callback2 != CB2_Overworld || !gHoennMailbox.localInOverworld)
++        return;
++    if (ArePlayerFieldControlsLocked())
++        return;
++
++    for (i = 0; i < HOENN_REMOTE_COUNT; i++)
++    {
++        peer = PeerAt(i);
++        if (!gHoennMailbox.remotes[i].active)
++            continue;
++        if (peer->state != HOENN_SOCIAL_OFFER)
++            continue;
++        if (peer->target != gHoennMailbox.localToken || gHoennMailbox.localToken == 0)
++            continue;
++        if (peer->seq == sLastOfferSeq[i])
++            continue;
++        sLastOfferSeq[i] = peer->seq;
++        sOfferToken = gHoennMailbox.remoteToken[i];
++        ScriptContext_SetupScript(HoennScript_IncomingOffer);
++        break;
++    }
++}
++
++u8 HoennSocial_PartnerSlot(void)
++{
++    if (gHoennMailbox.partnerToken == 0 || gHoennMailbox.followRole == HOENN_FOLLOW_NONE)
++        return HOENN_REMOTE_COUNT;
++    return SlotForToken(gHoennMailbox.partnerToken);
++}
++
++bool8 HoennSocial_IsPartnerSlot(u8 slot)
++{
++    return HoennSocial_PartnerSlot() == slot;
++}
++
++bool8 HoennSocial_HasPartner(void)
++{
++    return HoennSocial_PartnerSlot() != HOENN_REMOTE_COUNT;
++}
++
++bool8 HoennSocial_IsFriendlyBattle(void)
++{
++    return sFriendly;
++}
++
++void HoennSocial_CopyFriendlyName(u8 *dst)
++{
++    u8 i;
++
++    for (i = 0; i < PLAYER_NAME_LENGTH; i++)
++        dst[i] = sFriendlyName[i];
++    dst[PLAYER_NAME_LENGTH] = EOS;
++}
++
++void HoennSocial_FinishFriendlyBattle(void)
++{
++    u8 i;
++
++    if (!sFriendly)
++        return;
++    for (i = 0; i < PARTY_SIZE; i++)
++        CopyBytes(&gPlayerParty[i], &sSavedParty[i], sizeof(struct Pokemon));
++    gPlayerPartyCount = sSavedCount;
++    SetMoney(&gSaveBlock1Ptr->money, sSavedMoney);
++    gSaveBlock1Ptr->pos.x = sSavedX;
++    gSaveBlock1Ptr->pos.y = sSavedY;
++    HealPlayerParty();
++    for (i = 0; i < PARTY_SIZE; i++)
++        CopyBytes(&gPlayerParty[i], &sSavedParty[i], sizeof(struct Pokemon));
++    gPlayerPartyCount = sSavedCount;
++    sFriendly = 0;
++    gHoennMailbox.friendlyBattle = 0;
++    ClearSocial();
++}
++
++void HoennSocial_ApplyFriendlyParty(void)
++{
++    u8 i;
++    u8 count = 0;
++
++    if (!sFriendly)
++        return;
++    for (i = 0; i < PARTY_SIZE; i++)
++    {
++        CopyBytes(&gEnemyParty[i], (void *)&gHoennMailbox.peerParty[i], sizeof(struct Pokemon));
++        if (GetMonData(&gEnemyParty[i], MON_DATA_SPECIES) != SPECIES_NONE)
++            count++;
++    }
++    if (count != 0)
++        gEnemyPartyCount = count;
++}
++
++static void Plot(u8 *tiles, u8 x, u8 y, u8 color)
++{
++    u16 tile;
++    u16 offset;
++    u8 shift;
++
++    if (x >= 64 || y >= 32)
++        return;
++    tile = (y / 8) * 8 + (x / 8);
++    offset = tile * 32 + (y % 8) * 4 + ((x % 8) / 2);
++    shift = (x & 1) ? 4 : 0;
++    tiles[offset] = (tiles[offset] & ~(0xF << shift)) | ((color & 0xF) << shift);
++}
++
++static u8 GlyphIndex(u8 ch)
++{
++    if (ch >= CHAR_A && ch <= CHAR_Z)
++        return ch - CHAR_A;
++    if (ch >= CHAR_a && ch <= CHAR_z)
++        return ch - CHAR_a;
++    if (ch >= CHAR_0 && ch <= CHAR_9)
++        return 26 + (ch - CHAR_0);
++    return 0xFF;
++}
++
++static void DrawName(u8 slot, const u8 *name)
++{
++    u16 i;
++    u8 x = 1;
++    u8 y = 1;
++    u8 glyph;
++    u8 row;
++    u8 col;
++
++    for (i = 0; i < 0x400; i++)
++        sNameTiles[slot][i] = 0;
++
++    for (i = 0; i < 7 && name[i] != EOS && name[i] != 0; i++)
++    {
++        glyph = GlyphIndex(name[i]);
++        if (glyph == 0xFF)
++        {
++            x += 6;
++            continue;
++        }
++        for (row = 0; row < 7; row++)
++        {
++            for (col = 0; col < 5; col++)
++            {
++                if (sGlyphs[glyph][row] & (1 << (4 - col)))
++                {
++                    Plot(sNameTiles[slot], x + col + 1, y + row + 1, 2);
++                    Plot(sNameTiles[slot], x + col, y + row, 1);
++                }
++            }
++        }
++        x += 6;
++    }
++}
++
++static void SpriteCB_NameTag(struct Sprite *sprite)
++{
++    u8 slot = sprite->data[0];
++    struct ObjectEvent *objectEvent;
++    u8 objectEventId;
++
++    if (slot >= HOENN_REMOTE_COUNT || !gHoennMailbox.remotes[slot].active || gMain.inBattle)
++    {
++        sprite->invisible = TRUE;
++        return;
++    }
++    objectEventId = GetObjectEventIdByLocalIdAndMap(HOENN_LOCALID_BASE + slot, gSaveBlock1Ptr->location.mapNum, gSaveBlock1Ptr->location.mapGroup);
++    if (objectEventId >= OBJECT_EVENTS_COUNT)
++    {
++        sprite->invisible = TRUE;
++        return;
++    }
++    objectEvent = &gObjectEvents[objectEventId];
++    if (!objectEvent->active || objectEvent->spriteId >= MAX_SPRITES)
++    {
++        sprite->invisible = TRUE;
++        return;
++    }
++    sprite->invisible = gSprites[objectEvent->spriteId].invisible || objectEvent->offScreen;
++    sprite->x = gSprites[objectEvent->spriteId].x;
++    sprite->y = gSprites[objectEvent->spriteId].y - 18;
++    sprite->x2 = gSprites[objectEvent->spriteId].x2;
++    sprite->y2 = gSprites[objectEvent->spriteId].y2;
++}
++
++void HoennSocial_UpdateNameTags(void)
++{
++    u8 slot;
++    u8 i;
++    u8 name[8];
++    u16 tile;
++    struct SpriteSheet sheet;
++
++    if (gMain.inBattle || gSaveBlock1Ptr == NULL || gSaveBlock2Ptr == NULL)
++        return;
++    if (gMain.callback2 != CB2_Overworld)
++        return;
++
++    if (IndexOfSpritePaletteTag(TAG_NAME_PAL) == 0xFF)
++        LoadSpritePalette(&sNamePal);
++
++    for (slot = 0; slot < HOENN_REMOTE_COUNT; slot++)
++    {
++        if (!gHoennMailbox.remotes[slot].active
++         || gHoennMailbox.remotes[slot].mapGroup != gSaveBlock1Ptr->location.mapGroup
++         || gHoennMailbox.remotes[slot].mapNum != gSaveBlock1Ptr->location.mapNum)
++        {
++            if (sNameSprite[slot] < MAX_SPRITES && gSprites[sNameSprite[slot]].inUse
++             && gSprites[sNameSprite[slot]].callback == SpriteCB_NameTag)
++                DestroySprite(&gSprites[sNameSprite[slot]]);
++            if (GetSpriteTileStartByTag(TAG_NAME + slot) != 0xFFFF)
++                FreeSpriteTilesByTag(TAG_NAME + slot);
++            sNameSprite[slot] = 0xFF;
++            continue;
++        }
++
++        for (i = 0; i < 8; i++)
++            name[i] = gHoennMailbox.remotes[slot].name[i];
++        DrawName(slot, name);
++
++        // Load the sheet once. Reloading a tag that is already allocated leaks
++        // sprite-tile ranges, and a full range table writes past its end.
++        if (GetSpriteTileStartByTag(TAG_NAME + slot) == 0xFFFF)
++        {
++            sheet.data = sNameTiles[slot];
++            sheet.size = 0x400;
++            sheet.tag = TAG_NAME + slot;
++            LoadSpriteSheet(&sheet);
++        }
++        tile = GetSpriteTileStartByTag(TAG_NAME + slot);
++        if (tile == 0xFFFF || tile + 32 > 1024)
++            continue;
++
++        if (sNameSprite[slot] >= MAX_SPRITES || !gSprites[sNameSprite[slot]].inUse
++         || gSprites[sNameSprite[slot]].callback != SpriteCB_NameTag)
++        {
++            sNameTemplates[slot].tileTag = TAG_NAME + slot;
++            sNameTemplates[slot].paletteTag = TAG_NAME_PAL;
++            sNameTemplates[slot].oam = &sNameOam;
++            sNameTemplates[slot].anims = sNameAnims;
++            sNameTemplates[slot].images = NULL;
++            sNameTemplates[slot].affineAnims = gDummySpriteAffineAnimTable;
++            sNameTemplates[slot].callback = SpriteCB_NameTag;
++            sNameSprite[slot] = CreateSprite(&sNameTemplates[slot], 120, 40, 0);
++            if (sNameSprite[slot] < MAX_SPRITES)
++            {
++                gSprites[sNameSprite[slot]].data[0] = slot;
++                SpriteCB_NameTag(&gSprites[sNameSprite[slot]]);
++            }
++        }
++        RequestSpriteCopy(sNameTiles[slot], (void *)(OBJ_VRAM0 + tile * 32), 0x400);
++    }
++}

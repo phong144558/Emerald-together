@@ -1,0 +1,15 @@
+--- a/include/wild_encounter.h
++++ b/include/wild_encounter.h
+@@ -28,6 +28,12 @@
+ 
+ extern const struct WildPokemonHeader gWildMonHeaders[];
+ 
++bool8 HoennNetplay_MapHasWildEncounters(void);
++void HoennNetplay_AddSecondWildMon(void);
++void HoennNetplay_NoteWildArea(u8 area);
++u8 HoennNetplay_LastWildArea(void);
++bool8 HoennNetplay_StartAreaEncounter(u8 area, u8 rod);
++
+ void DisableWildEncounters(bool8 disabled);
+ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior);
+ bool8 SweetScentWildEncounter(void);
