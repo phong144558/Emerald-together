@@ -77,7 +77,7 @@ const wss = new WebSocketServer({
 const arcadeWss = new WebSocketServer({
   noServer: true,
   perMessageDeflate: false,
-  maxPayload: 262144,
+  maxPayload: 4 * 1024 * 1024,
 });
 
 server.on("upgrade", (req, socket, head) => {

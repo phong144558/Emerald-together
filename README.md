@@ -61,14 +61,15 @@ Arrows do not scroll the page while the game is focused. Name, room, and passphr
 
 ### Arcade
 
-1. Open Arcade. Drop your ROM set zip, or choose a file. If the game is a Neo Geo game, also load your `neogeo.zip` BIOS. The files stay in this browser.
-2. Play locally, or create a room and have a friend join. Both players must load the same ROM set. If the files do not match, the room says so and the match does not start.
-3. Player 1 and player 2 fight online. A third person can watch. The server sends button presses only, not video.
-4. Use Leave room to go back to the Arcade lobby. Rematch starts the fight again.
+1. Open Arcade. Drop one or more zip files, or a folder. The page recognizes each game by its file name and finds a Neo Geo BIOS zip among the files you added. The files stay in this browser.
+2. Pick a game from the list. A game that is ready can be played here, or used to create a room.
+3. A friend joins with the room code. The room names the game and checks that both players have the same files. If the files do not match, the match does not start.
+4. Player 1 and player 2 fight online. A third person can watch. The server sends button presses only, not video.
+5. Use Leave room to go back to the Arcade lobby. Rematch starts the fight again.
 
 Arcade controls: arrow keys to move, Z X C V for attacks, Enter for Start, and Shift for Coin. A gamepad works too. Arrow keys and Space do not scroll the page while you play.
 
-The Arcade uses FinalBurn Neo, which can run Neo Geo games such as The King of Fighters 2003 and other KOF titles, plus Capcom CPS-1 and CPS-2 fighting games such as Street Fighter II, Street Fighter Alpha, Marvel vs. Capcom, and similar sets, when you provide a complete ROM set. FinalBurn Neo is used here for private, non-commercial play. Its license is in [docs/fbneo-license.txt](docs/fbneo-license.txt). The browser build is the `@wasm-gaming/fbneo-wasm` package, served by this app.
+The Arcade uses FinalBurn Neo, built for this site so each match can run one frame at a time. It can run Neo Geo games such as The King of Fighters 2003 and other KOF titles, plus Capcom CPS-1 and CPS-2 fighting games such as Street Fighter II, Street Fighter Alpha, Marvel vs. Capcom, and similar sets, when you provide a complete ROM set. FinalBurn Neo is used here for private, non-commercial play. Its license is in [docs/fbneo-license.txt](docs/fbneo-license.txt). This site does not include a commercial ROM or BIOS, and it does not include a homebrew game.
 
 ## Azure
 

@@ -1,5 +1,5 @@
 export interface ArcadeHandlers {
-  onJoined(info: { id: string; room: string; role: string; players: { id: string; name: string; role: string }[] }): void;
+  onJoined(info: { id: string; room: string; role: string; game: string; players: { id: string; name: string; role: string }[] }): void;
   onPeer(peer: { id: string; name: string; role: string }): void;
   onBye(id: string): void;
   onStart(info: { hash: string; driver: string }): void;
@@ -35,7 +35,7 @@ export class ArcadeSocket {
     });
   }
 
-  join(payload: { create: boolean; room: string; pass: string; name: string; spectate?: boolean }): void {
+  join(payload: { create: boolean; room: string; pass: string; name: string; spectate?: boolean; game?: string }): void {
     this.connect();
     const sendJoin = () => this.send({ t: "join", ...payload });
     if (this.ws?.readyState === WebSocket.OPEN) sendJoin();
@@ -82,6 +82,7 @@ export class ArcadeSocket {
         id: this.selfId,
         room: String(msg.room || ""),
         role: String(msg.role || "player"),
+        game: String(msg.game || ""),
         players: (msg.players as { id: string; name: string; role: string }[]) || [],
       });
       return;

@@ -18,7 +18,6 @@
   },
   "dependencies": {
     "@nostplay/mgba-core": "1.0.3",
-    "@wasm-gaming/fbneo-wasm": "0.4.1",
     "express": "^4.21.2",
     "ws": "^8.18.0"
   },

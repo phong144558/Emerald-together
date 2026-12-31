@@ -92,9 +92,10 @@ test("arcade rooms relay inputs, reject a hash mismatch, and free a seat on leav
   try {
     await delay(400);
     const host = await openArcade(port);
-    host.send(JSON.stringify({ t: "join", create: true, room: "ARC1", pass: "friends", name: "Host" }));
+    host.send(JSON.stringify({ t: "join", create: true, room: "ARC1", pass: "friends", name: "Host", game: "kof2003" }));
     const hostJoined = await waitFor(host, (msg) => msg.t === "joined");
     assert.equal(hostJoined.role, "p1");
+    assert.equal(hostJoined.game, "kof2003");
 
     const guest = await openArcade(port);
     guest.send(JSON.stringify({ t: "join", create: false, room: "ARC1", pass: "friends", name: "Guest" }));

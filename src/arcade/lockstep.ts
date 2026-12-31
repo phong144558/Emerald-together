@@ -95,9 +95,9 @@ export class LockstepSession {
     return this.core.saveState();
   }
 
-  restore(state: Uint8Array): void {
+  restore(state: Uint8Array, frame = this.frame): void {
     this.core.loadState(state);
-    this.frame = new DataView(state.buffer, state.byteOffset, state.byteLength).getUint32(0);
+    this.frame = frame;
     this.desync = false;
     this.states.set(this.frame, this.core.saveState());
   }

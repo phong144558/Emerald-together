@@ -96,7 +96,7 @@ export class ArcadeHub {
         do code = makeCode();
         while (this.rooms.has(code));
       }
-      room = { code, pass, players: new Map(), spectators: new Map(), started: false };
+      room = { code, pass, game: safeText(msg.game, 32), players: new Map(), spectators: new Map(), started: false };
       this.rooms.set(code, room);
     }
     if (!room) {
@@ -126,6 +126,7 @@ export class ArcadeHub {
       id: client.id,
       room: room.code,
       role: client.role,
+      game: room.game || "",
       players: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, role: p.role })),
     });
     this.broadcast(room, { t: "peer", id: client.id, name, role: client.role }, client.id);
