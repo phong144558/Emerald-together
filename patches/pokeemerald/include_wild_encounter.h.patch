@@ -1,6 +1,8 @@
---- a/include/wild_encounter.h	2026-12-30 21:19:28.389556627 +0000
-+++ b/include/wild_encounter.h	2026-12-30 22:12:24.163548172 +0000
-@@ -28,6 +28,9 @@
+diff --git a/include/wild_encounter.h b/include/wild_encounter.h
+index 6e72f6f..2219055 100644
+--- a/include/wild_encounter.h
++++ b/include/wild_encounter.h
+@@ -28,6 +28,9 @@ struct WildPokemonHeader
  
  extern const struct WildPokemonHeader gWildMonHeaders[];
  

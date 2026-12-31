@@ -1,6 +1,9 @@
---- /dev/null	2026-12-30 13:29:11.529429991 +0000
-+++ b/include/hoenn_netplay.h	2026-12-30 22:48:00.599308341 +0000
-@@ -0,0 +1,152 @@
+diff --git a/include/hoenn_netplay.h b/include/hoenn_netplay.h
+new file mode 100644
+index 0000000..d46394a
+--- /dev/null
++++ b/include/hoenn_netplay.h
+@@ -0,0 +1,155 @@
 +#ifndef GUARD_HOENN_NETPLAY_H
 +#define GUARD_HOENN_NETPLAY_H
 +
@@ -136,6 +139,9 @@
 +bool8 HoennNetplay_PulledPartner(void);
 +u32 HoennNetplay_SplitMoney(u32 money);
 +void HoennNetplay_NoteCaughtMon(struct Pokemon *mon);
++bool8 HoennNetplay_ContinueAfterCatch(void);
++u8 HoennNetplay_RemoteBackPicId(void);
++void HoennNetplay_CopyRemoteName(u8 *dst);
 +u8 HoennNetplay_SavedPartyCount(void);
 +u16 HoennNetplay_CaughtSpecies(void);
 +u32 HoennNetplay_CaughtPersonality(void);

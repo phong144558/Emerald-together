@@ -1,5 +1,7 @@
---- a/src/battle_controller_player_partner.c	2026-12-30 21:19:28.461558233 +0000
-+++ b/src/battle_controller_player_partner.c	2026-12-30 21:26:04.748568534 +0000
+diff --git a/src/battle_controller_player_partner.c b/src/battle_controller_player_partner.c
+index 684bbab..18b8305 100644
+--- a/src/battle_controller_player_partner.c
++++ b/src/battle_controller_player_partner.c
 @@ -25,6 +25,7 @@
  #include "window.h"
  #include "constants/battle_anim.h"
@@ -8,7 +10,36 @@
  #include "constants/trainers.h"
  
  static void PlayerPartnerHandleGetMonData(void);
-@@ -1499,8 +1500,21 @@
+@@ -1298,7 +1299,16 @@ static void PlayerPartnerHandleDrawTrainerPic(void)
+     s16 xPos, yPos;
+     u32 trainerPicId;
+ 
+-    if (gPartnerTrainerId == TRAINER_STEVEN_PARTNER)
++    if (HoennNetplay_IsCoopBattle())
++    {
++        trainerPicId = HoennNetplay_RemoteBackPicId();
++        if ((GetBattlerPosition(gActiveBattler) & BIT_FLANK) != B_FLANK_LEFT)
++            xPos = 90;
++        else
++            xPos = 32;
++        yPos = (8 - gTrainerBackPicCoords[trainerPicId].size) * 4 + 80;
++    }
++    else if (gPartnerTrainerId == TRAINER_STEVEN_PARTNER)
+     {
+         trainerPicId = TRAINER_BACK_PIC_STEVEN;
+         xPos = 90;
+@@ -1311,8 +1321,8 @@ static void PlayerPartnerHandleDrawTrainerPic(void)
+         yPos = (8 - gTrainerFrontPicCoords[trainerPicId].size) * 4 + 80;
+     }
+ 
+-    // Use back pic only if the partner is Steven
+-    if (gPartnerTrainerId == TRAINER_STEVEN_PARTNER)
++    // Use back pic only if the partner is Steven, or for a co-op partner.
++    if (HoennNetplay_IsCoopBattle() || gPartnerTrainerId == TRAINER_STEVEN_PARTNER)
+     {
+         DecompressTrainerBackPic(trainerPicId, gActiveBattler);
+         SetMultiuseSpriteTemplateToTrainerBack(trainerPicId, GetBattlerPosition(gActiveBattler));
+@@ -1499,8 +1509,21 @@ static void PlayerPartnerHandlePrintSelectionString(void)
      PlayerPartnerBufferExecCompleted();
  }
  
@@ -30,7 +61,7 @@
      AI_TrySwitchOrUseItem();
      PlayerPartnerBufferExecCompleted();
  }
-@@ -1510,11 +1524,25 @@
+@@ -1510,11 +1533,25 @@ static void PlayerPartnerHandleYesNoBox(void)
      PlayerPartnerBufferExecCompleted();
  }
  
@@ -56,7 +87,7 @@
      BattleAI_SetupAIData(ALL_MOVES_MASK);
      chosenMoveId = BattleAI_ChooseMoveOrAction();
  
-@@ -1531,14 +1559,42 @@
+@@ -1531,14 +1568,42 @@ static void PlayerPartnerHandleChooseMove(void)
      PlayerPartnerBufferExecCompleted();
  }
  
@@ -100,3 +131,26 @@
  
      if (chosenMonId == PARTY_SIZE) // just switch to the next mon
      {
+@@ -1791,7 +1856,12 @@ static void PlayerPartnerHandleIntroTrainerBallThrow(void)
+     StartSpriteAnim(&gSprites[gBattlerSpriteIds[gActiveBattler]], 1);
+ 
+     paletteNum = AllocSpritePalette(0xD6F9);
+-    if (gPartnerTrainerId == TRAINER_STEVEN_PARTNER)
++    if (HoennNetplay_IsCoopBattle())
++    {
++        u8 spriteId = HoennNetplay_RemoteBackPicId();
++        LoadCompressedPalette(gTrainerBackPicPaletteTable[spriteId].data, OBJ_PLTT_ID(paletteNum), PLTT_SIZE_4BPP);
++    }
++    else if (gPartnerTrainerId == TRAINER_STEVEN_PARTNER)
+     {
+         u8 spriteId = TRAINER_BACK_PIC_STEVEN;
+         LoadCompressedPalette(gTrainerBackPicPaletteTable[spriteId].data, OBJ_PLTT_ID(paletteNum), PLTT_SIZE_4BPP);
+@@ -1826,7 +1896,7 @@ static void Task_StartSendOutAnim(u8 taskId)
+         u8 savedActiveBank = gActiveBattler;
+ 
+         gActiveBattler = gTasks[taskId].data[0];
+-        if (!IsDoubleBattle() || (gBattleTypeFlags & BATTLE_TYPE_MULTI))
++        if (!IsDoubleBattle() || (gBattleTypeFlags & BATTLE_TYPE_MULTI) || HoennNetplay_IsCoopBattle())
+         {
+             gBattleBufferA[gActiveBattler][1] = gBattlerPartyIndexes[gActiveBattler];
+             StartSendOutAnim(gActiveBattler, FALSE);

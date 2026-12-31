@@ -19,17 +19,19 @@ The player who starts the encounter hosts the battle. The partner is paused on t
 
 When either player triggers a wild encounter on a shared map, both games enter one 2v2 wild double battle. Grass, caves, surfing, fishing, Rock Smash, and Sweet Scent all use the same wild-battle start, so they use this rule.
 
-The triggering game chooses both wild Pokemon from that map and writes them into the mailbox. The partner copies those bytes, so both games fight the same pair.
+The triggering game chooses both wild Pokemon from that map and writes them into the mailbox. The partner copies those bytes, so both games fight the same pair. The battle intro is the wild double intro, "Wild X and Y appeared!", with two wild Pokemon and two enemy HP boxes. There is no enemy trainer sprite.
+
+Each game shows the local player on the near side and the remote partner beside them. Each trainer uses that player's own Brendan or May back sprite, and the partner is named from the mailbox. Each player sends out the lead Pokemon from their own party, with the species, level, and HP synced over the mailbox.
 
 Each player controls their own Pokemon and throws their own balls. The Pokemon goes to the player whose ball caught it. It is not added to the other player's party or PC. Co-op skips the nickname prompt so both games stay on the same battle script.
 
-A successful catch ends the co-op wild battle, even if the other wild Pokemon is still standing.
+Catching one wild Pokemon does not end the battle. The caught Pokemon leaves the field, and the fight continues until both wild Pokemon are caught or fainted, or the players run or white out. If the thrower's opposite slot is already empty, the ball targets the remaining wild Pokemon.
 
 ## Trainer and boss battles
 
 Route trainers, rivals, gym leaders, Team Aqua and Team Magma admins and leaders, the Elite Four, and the Champion use the same pull-in rule as wild battles: same map, partner free, partner connected.
 
-Both players fight the trainer in one double battle. If the trainer has one Pokemon, the second enemy slot stays empty and the fight is 2v1.
+Both players fight the trainer in one double battle. Each game shows the local trainer and the remote partner, and the enemy trainer's front sprite. If the trainer has one Pokemon, the second enemy slot stays empty and the fight is 2v1.
 
 A win marks the trainer defeated in both games. A co-op gym win also awards that gym's badge and gym-clear flags in both games. Each player receives half of the vanilla prize money, so the two players together receive the normal payout. Experience uses the trainer bonus and is shared across the two player Pokemon in the double battle. Each player keeps the HP, experience, and levels their own Pokemon earned.
 
@@ -50,8 +52,6 @@ If the partner disconnects during a battle, the remaining game waits up to 3600 
 ## Limits
 
 - Roamer battles and Battle Pike wild battles use separate battle starts and stay solo.
-- A catch ends the co-op wild battle.
-- The partner intro still uses the in-game partner trainer presentation.
 - Surf, fishing, cave, rival, Aqua, Magma, Elite Four, and Champion fights use the same code path as the verified Route 101, Route 102, and Rustboro Gym cases. Those specific story fights were not each run on two emulators.
 - Disconnect mid-battle, a double whiteout, and the boss extra-Pokemon setting were not run as two-emulator framebuffer checks.
 - The automated tests in this repository do not load a commercial ROM.

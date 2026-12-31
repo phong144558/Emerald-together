@@ -1,6 +1,8 @@
---- a/include/battle_setup.h	2026-12-30 21:19:28.377556359 +0000
-+++ b/include/battle_setup.h	2026-12-30 22:12:24.499537754 +0000
-@@ -19,6 +19,9 @@
+diff --git a/include/battle_setup.h b/include/battle_setup.h
+index 41ab138..cfd2dd5 100644
+--- a/include/battle_setup.h
++++ b/include/battle_setup.h
+@@ -19,6 +19,9 @@ extern u16 gTrainerBattleOpponent_B;
  extern u16 gPartnerTrainerId;
  
  void BattleSetup_StartWildBattle(void);

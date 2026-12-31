@@ -1,6 +1,9 @@
---- /dev/null	2026-12-30 13:29:11.529429991 +0000
-+++ b/src/hoenn_netplay.c	2026-12-30 22:48:01.515301968 +0000
-@@ -0,0 +1,1004 @@
+diff --git a/src/hoenn_netplay.c b/src/hoenn_netplay.c
+new file mode 100644
+index 0000000..3b596a2
+--- /dev/null
++++ b/src/hoenn_netplay.c
+@@ -0,0 +1,1123 @@
 +#include "global.h"
 +#include "battle.h"
 +#include "battle_controllers.h"
@@ -20,6 +23,7 @@
 +#include "wild_encounter.h"
 +#include "constants/opponents.h"
 +#include "constants/battle.h"
++#include "constants/characters.h"
 +#include "constants/event_object_movement.h"
 +#include "constants/event_objects.h"
 +#include "constants/flags.h"
@@ -33,6 +37,9 @@
 +#include "constants/trainers.h"
 +#include "data.h"
 +#include "trainer_see.h"
++#include "battle_interface.h"
++#include "sprite.h"
++#include "constants/battle.h"
 +
 +extern const u32 gBitTable[];
 +
@@ -44,8 +51,10 @@
 +static EWRAM_DATA u8 sRemoteSpawned[HOENN_REMOTE_COUNT] = {0};
 +static EWRAM_DATA u16 sWaitFrames = 0;
 +static EWRAM_DATA u8 sTestBooted = 0;
-+static EWRAM_DATA u8 sCaughtMonPending = 0;
-+static EWRAM_DATA struct Pokemon sCaughtMon = {0};
++static EWRAM_DATA u8 sCaughtCount = 0;
++static EWRAM_DATA struct Pokemon sCaughtMons[2] = {0};
++static EWRAM_DATA u16 sCaughtSpecies = 0;
++static EWRAM_DATA u32 sCaughtPersonality = 0;
 +static EWRAM_DATA u8 sPulled = 0;
 +static EWRAM_DATA u8 sPendingSolo = 0;
 +static EWRAM_DATA s16 sReturnX = 0;
@@ -321,7 +330,9 @@
 +    gHoennMailbox.caughtByLocal = 0;
 +    gHoennMailbox.pulled = sPulled;
 +    gHoennMailbox.battleOutcome = 0;
-+    sCaughtMonPending = 0;
++    sCaughtCount = 0;
++    sCaughtSpecies = 0;
++    sCaughtPersonality = 0;
 +    ClearChoices();
 +    SaveLocalParty();
 +    HoennNetplay_PrepareCoopParties();
@@ -330,7 +341,7 @@
 +    LockPlayerFieldControls();
 +    FreezeObjectEvents();
 +    StopPlayerAvatar();
-+    gPartnerTrainerId = TRAINER_STEVEN_PARTNER;
++    gPartnerTrainerId = 0;
 +    if (gHoennMailbox.battleKind == HOENN_KIND_TRAINER)
 +    {
 +        gTrainerBattleOpponent_A = gHoennMailbox.trainerId;
@@ -339,7 +350,8 @@
 +    }
 +    else
 +    {
-+        gBattleTypeFlags = BATTLE_TYPE_DOUBLE | BATTLE_TYPE_MULTI | BATTLE_TYPE_INGAME_PARTNER;
++        // A co-op wild fight is a normal double battle: two wild Pokemon, no trainer.
++        gBattleTypeFlags = BATTLE_TYPE_DOUBLE;
 +        BattleSetup_StartCoopWildBattle();
 +    }
 +}
@@ -586,10 +598,13 @@
 +        seen++;
 +    }
 +
-+    if (sCaughtMonPending && gHoennMailbox.caughtByLocal)
-+        GiveMonToPlayer(&sCaughtMon);
++    if (gHoennMailbox.caughtByLocal)
++    {
++        for (i = 0; i < sCaughtCount; i++)
++            GiveMonToPlayer(&sCaughtMons[i]);
++    }
 +
-+    sCaughtMonPending = 0;
++    sCaughtCount = 0;
 +    sCoopBattle = 0;
 +    gHoennMailbox.battleOutcome = gBattleOutcome;
 +    gHoennMailbox.battlePhase = HOENN_BATTLE_DONE;
@@ -629,15 +644,71 @@
 +    gBattlerPartyIndexes[2] = 3;
 +    gBattlerPartyIndexes[3] = 1;
 +
++    // Battler ids stay the same on both machines so the fight stays in sync.
++    // Each screen puts the local trainer in the near slot.
 +    if (sLocalBattler == B_BATTLER_0)
 +    {
 +        gBattlerControllerFuncs[B_BATTLER_0] = SetControllerToPlayer;
 +        gBattlerControllerFuncs[B_BATTLER_2] = SetControllerToPlayerPartner;
++        gBattlerPositions[B_BATTLER_0] = B_POSITION_PLAYER_LEFT;
++        gBattlerPositions[B_BATTLER_2] = B_POSITION_PLAYER_RIGHT;
 +    }
 +    else
 +    {
 +        gBattlerControllerFuncs[B_BATTLER_0] = SetControllerToPlayerPartner;
 +        gBattlerControllerFuncs[B_BATTLER_2] = SetControllerToPlayer;
++        gBattlerPositions[B_BATTLER_2] = B_POSITION_PLAYER_LEFT;
++        gBattlerPositions[B_BATTLER_0] = B_POSITION_PLAYER_RIGHT;
++    }
++}
++
++u8 HoennNetplay_RemoteBackPicId(void)
++{
++    u8 i;
++
++    for (i = 0; i < HOENN_REMOTE_COUNT; i++)
++    {
++        if (gHoennMailbox.remotes[i].active)
++            return gHoennMailbox.remotes[i].gender ? 1 : 0;
++    }
++    return gSaveBlock2Ptr != NULL ? (gSaveBlock2Ptr->playerGender ^ 1) : 0;
++}
++
++void HoennNetplay_CopyRemoteName(u8 *dst)
++{
++    u8 i;
++    u8 j;
++
++    for (i = 0; i < HOENN_REMOTE_COUNT; i++)
++    {
++        if (!gHoennMailbox.remotes[i].active)
++            continue;
++        for (j = 0; j < PLAYER_NAME_LENGTH; j++)
++            dst[j] = gHoennMailbox.remotes[i].name[j];
++        dst[PLAYER_NAME_LENGTH] = EOS;
++        if (dst[0] != EOS && dst[0] != 0)
++            return;
++        break;
++    }
++
++    // The mailbox name can arrive a frame late. Fall back to the partner's gender.
++    if (HoennNetplay_RemoteBackPicId() == 1)
++    {
++        dst[0] = CHAR_M;
++        dst[1] = CHAR_A;
++        dst[2] = CHAR_Y;
++        dst[3] = EOS;
++    }
++    else
++    {
++        dst[0] = CHAR_B;
++        dst[1] = CHAR_R;
++        dst[2] = CHAR_E;
++        dst[3] = CHAR_N;
++        dst[4] = CHAR_D;
++        dst[5] = CHAR_A;
++        dst[6] = CHAR_N;
++        dst[7] = EOS;
 +    }
 +}
 +
@@ -973,12 +1044,61 @@
 +{
 +    if (!sCoopBattle)
 +        return;
-+    if (HoennNetplay_LocalBattlerThrew())
++
++    sCaughtSpecies = GetMonData(mon, MON_DATA_SPECIES);
++    sCaughtPersonality = GetMonData(mon, MON_DATA_PERSONALITY);
++    if (HoennNetplay_LocalBattlerThrew() && sCaughtCount < 2)
 +    {
-+        HoennCopyMon(&sCaughtMon, mon);
-+        sCaughtMonPending = 1;
++        HoennCopyMon(&sCaughtMons[sCaughtCount], mon);
++        sCaughtCount++;
 +        gHoennMailbox.caughtByLocal = 1;
 +    }
++}
++
++bool8 HoennNetplay_ContinueAfterCatch(void)
++{
++    u8 caughtBattler = gBattlerTarget;
++    u8 partyIndex;
++    u8 i;
++    u16 zero = 0;
++    bool8 remaining = FALSE;
++
++    if (!sCoopBattle || (gBattleTypeFlags & BATTLE_TYPE_TRAINER))
++        return FALSE;
++
++    partyIndex = gBattlerPartyIndexes[caughtBattler];
++    if (partyIndex < PARTY_SIZE)
++    {
++        SetMonData(&gEnemyParty[partyIndex], MON_DATA_HP, &zero);
++        if (gBattleStruct != NULL)
++            gBattleStruct->givenExpMons |= gBitTable[partyIndex];
++    }
++    gBattleMons[caughtBattler].hp = 0;
++    gAbsentBattlerFlags |= gBitTable[caughtBattler];
++
++    if (gBattleSpritesDataPtr != NULL)
++    {
++        if (gBattlerSpriteIds[caughtBattler] < MAX_SPRITES)
++            gSprites[gBattlerSpriteIds[caughtBattler]].invisible = TRUE;
++        SetHealthboxSpriteInvisible(gHealthboxSpriteIds[caughtBattler]);
++    }
++
++    for (i = 0; i < gBattlersCount; i++)
++    {
++        if ((i & BIT_SIDE) == 0)
++            continue;
++        if (gAbsentBattlerFlags & gBitTable[i])
++            continue;
++        if (gBattleMons[i].hp != 0)
++            remaining = TRUE;
++    }
++
++    if (!remaining)
++        return FALSE;
++
++    gBattleOutcome = 0;
++    gBattleCommunication[MULTISTRING_CHOOSER] = 0xC0;
++    return TRUE;
 +}
 +
 +u8 HoennNetplay_SavedPartyCount(void)
@@ -990,18 +1110,20 @@
 +
 +u16 HoennNetplay_CaughtSpecies(void)
 +{
-+    u8 index = gBattlerPartyIndexes[gBattlerTarget];
++    u16 species = GetMonData(&gEnemyParty[gBattlerPartyIndexes[gBattlerTarget]], MON_DATA_SPECIES);
 +
-+    if (index >= PARTY_SIZE)
-+        index = 0;
-+    return GetMonData(&gEnemyParty[index], MON_DATA_SPECIES);
++    // Dex flags are written before the catch is recorded, and a second catch
++    // must not reuse the first Pokemon's species.
++    if (species != SPECIES_NONE)
++        return species;
++    return sCaughtSpecies;
 +}
 +
 +u32 HoennNetplay_CaughtPersonality(void)
 +{
-+    u8 index = gBattlerPartyIndexes[gBattlerTarget];
++    u16 species = GetMonData(&gEnemyParty[gBattlerPartyIndexes[gBattlerTarget]], MON_DATA_SPECIES);
 +
-+    if (index >= PARTY_SIZE)
-+        index = 0;
-+    return GetMonData(&gEnemyParty[index], MON_DATA_PERSONALITY);
++    if (species != SPECIES_NONE)
++        return GetMonData(&gEnemyParty[gBattlerPartyIndexes[gBattlerTarget]], MON_DATA_PERSONALITY);
++    return sCaughtPersonality;
 +}

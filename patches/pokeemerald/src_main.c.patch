@@ -1,5 +1,7 @@
---- a/src/main.c	2026-12-30 21:19:28.509559304 +0000
-+++ b/src/main.c	2026-12-30 21:25:38.264818119 +0000
+diff --git a/src/main.c b/src/main.c
+index 2a47ec5..34532aa 100644
+--- a/src/main.c
++++ b/src/main.c
 @@ -24,6 +24,7 @@
  #include "main.h"
  #include "trainer_hill.h"
@@ -8,7 +10,7 @@
  
  static void VBlankIntr(void);
  static void HBlankIntr(void);
-@@ -187,6 +188,8 @@
+@@ -187,6 +188,8 @@ static void InitMainCallbacks(void)
  
  static void CallCallbacks(void)
  {

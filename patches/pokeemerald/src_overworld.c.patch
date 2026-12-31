@@ -1,5 +1,7 @@
---- a/src/overworld.c	2026-12-30 21:19:28.513559393 +0000
-+++ b/src/overworld.c	2026-12-30 22:12:31.843336980 +0000
+diff --git a/src/overworld.c b/src/overworld.c
+index 1d6b81c..f420e29 100644
+--- a/src/overworld.c
++++ b/src/overworld.c
 @@ -51,6 +51,7 @@
  #include "sound.h"
  #include "start_menu.h"
@@ -25,7 +27,7 @@
  
  struct CableClubPlayer
  {
-@@ -1529,6 +1540,50 @@
+@@ -1529,6 +1540,50 @@ static bool8 RunFieldCallback(void)
      return TRUE;
  }
  

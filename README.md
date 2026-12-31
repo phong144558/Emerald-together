@@ -26,7 +26,7 @@ Open [http://localhost:8080](http://localhost:8080).
 
 1. Choose your Emerald `.gba`. It is checked for game code `BPEE` and cached in IndexedDB, so a later visit reloads it. A clean retail ROM (SHA1 `f3ae088181bf583e55daf962a92bb46f4f1d07b7`) is patched in the browser with the bundled `.bps`. You can also apply that patch yourself before loading the file.
 2. Create a room with a passphrase, or join with the room code and the same passphrase.
-3. Walk around. Other players on the same map appear inside the game as overworld characters. If a partner is on the same map and not in a menu, dialogue, or another battle, a wild encounter or trainer battle pulls both players into one double battle. Each player chooses moves for their own Pokemon on the game's battle screen. The room host can leave boss parties vanilla, or turn on one extra boss Pokemon when creating the room.
+3. Walk around. Other players on the same map appear inside the game as overworld characters. If a partner is on the same map and not in a menu, dialogue, or another battle, a wild encounter or trainer battle pulls both players into one double battle. Each player sees their own trainer and Pokemon beside the partner, and chooses moves for their own Pokemon on the game's battle screen. In a wild double battle, catching one wild Pokemon does not end the fight. The room host can leave boss parties vanilla, or turn on one extra boss Pokemon when creating the room.
 
 The old canvas overlay is not part of the normal screen. Add `?debugOverlay=1` only if you need that debug drawing.
 

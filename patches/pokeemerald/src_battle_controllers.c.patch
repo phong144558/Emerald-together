@@ -1,5 +1,7 @@
---- a/src/battle_controllers.c	2026-12-30 21:19:28.461558233 +0000
-+++ b/src/battle_controllers.c	2026-12-30 21:25:52.188682734 +0000
+diff --git a/src/battle_controllers.c b/src/battle_controllers.c
+index 5357f40..a5c7ae1 100644
+--- a/src/battle_controllers.c
++++ b/src/battle_controllers.c
 @@ -12,6 +12,7 @@
  #include "task.h"
  #include "util.h"
@@ -8,7 +10,7 @@
  
  static EWRAM_DATA u8 sLinkSendTaskId = 0;
  static EWRAM_DATA u8 sLinkReceiveTaskId = 0;
-@@ -95,6 +96,7 @@
+@@ -95,6 +96,7 @@ void InitBattleControllers(void)
          InitSinglePlayerBtlControllers();
  
      SetBattlePartyIds();

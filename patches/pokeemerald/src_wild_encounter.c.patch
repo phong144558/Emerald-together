@@ -1,6 +1,8 @@
---- a/src/wild_encounter.c	2026-12-30 21:19:28.533559839 +0000
-+++ b/src/wild_encounter.c	2026-12-30 22:12:29.783388136 +0000
-@@ -965,3 +965,68 @@
+diff --git a/src/wild_encounter.c b/src/wild_encounter.c
+index e50855a..2f02bf9 100644
+--- a/src/wild_encounter.c
++++ b/src/wild_encounter.c
+@@ -965,3 +965,68 @@ static void ApplyCleanseTagEncounterRateMod(u32 *encRate)
      if (GetMonData(&gPlayerParty[0], MON_DATA_HELD_ITEM) == ITEM_CLEANSE_TAG)
          *encRate = *encRate * 2 / 3;
  }
