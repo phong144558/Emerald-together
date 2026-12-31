@@ -49,7 +49,7 @@ Both games reseed the battle RNG from the shared seed and the turn number. Each 
 
 If the partner disconnects during a battle, the browser sets the disconnect byte. The remaining game then supplies a default action, move, item cancel, or switch so the battle can finish. A reconnecting player who was frozen mid-battle can finish that same fight alone. If the partner never answers the battle offer, the triggering player falls back to a solo battle after 180 frames.
 
-The browser writes the mailbox into the emulator's live EWRAM. It does not restore a savestate on every frame.
+The browser writes the mailbox into the emulator's live EWRAM. It does not restore a savestate on every frame. The canvas expands the core's little-endian RGB565 framebuffer, so the browser screen uses the same colors as the game.
 
 ## What was checked on two emulators
 

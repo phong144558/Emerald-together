@@ -1,6 +1,7 @@
 import { MgbaCore, instantiateMgbaWasm } from "@nostplay/mgba-core";
 import { EWRAM_BASE, EWRAM_SIZE, MGBA_EWRAM_OFFSET, SavestateMemory } from "../emerald/memory";
 import { MAILBOX_ADDR, MAILBOX_SIZE } from "../emerald/mailbox";
+import { rgb565ToRgb } from "./rgb565";
 
 const MAILBOX_EWRAM_OFFSET = MAILBOX_ADDR - EWRAM_BASE;
 const PROBE_OFFSET = MAILBOX_EWRAM_OFFSET + 0x60f;
@@ -181,11 +182,9 @@ export class MgbaHost {
     if (this.canvas.width !== 240) this.canvas.width = 240;
     if (this.canvas.height !== 160) this.canvas.height = 160;
     const image = ctx.createImageData(240, 160);
+    // @nostplay/mgba-core hands back little-endian RGB565, not GBA BGR555.
     for (let i = 0, p = 0; i < 240 * 160; i++, p += 2) {
-      const pix = src[p] | (src[p + 1] << 8);
-      const r = (pix & 0x1f) << 3;
-      const g = ((pix >> 5) & 0x1f) << 3;
-      const b = ((pix >> 10) & 0x1f) << 3;
+      const [r, g, b] = rgb565ToRgb(src[p], src[p + 1]);
       const o = i * 4;
       image.data[o] = r;
       image.data[o + 1] = g;
