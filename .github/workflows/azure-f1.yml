@@ -16,19 +16,21 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run check:same-origin
-      - run: npx esbuild server/index.mjs --bundle --platform=node --format=esm --outfile=/tmp/hoenn-server.mjs --banner:js="import { createRequire } from 'module'; const require = createRequire(import.meta.url);"
-      - run: rm -rf server && mkdir server && mv /tmp/hoenn-server.mjs server/index.mjs
-      - run: zip -r deploy.zip package.json dist server/index.mjs
+      - run: node scripts/package-azure.mjs --out deploy.zip
       - uses: azure/login@v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
-      - uses: azure/webapps-deploy@v3
-        with:
-          app-name: ${{ secrets.AZURE_WEBAPP_NAME }}
-          package: deploy.zip
       - run: |
+          az webapp config appsettings set \
+            --resource-group "${{ secrets.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ secrets.AZURE_WEBAPP_NAME }}" \
+            --settings SCM_DO_BUILD_DURING_DEPLOYMENT=false WEBSITE_NODE_DEFAULT_VERSION="~22"
           az webapp config set \
             --resource-group "${{ secrets.AZURE_RESOURCE_GROUP }}" \
             --name "${{ secrets.AZURE_WEBAPP_NAME }}" \
             --startup-file "node server/index.mjs" \
             --web-sockets-enabled true
+      - uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ secrets.AZURE_WEBAPP_NAME }}
+          package: deploy.zip

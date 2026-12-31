@@ -1,0 +1,33 @@
+Azure App Service Free (F1), Linux, Node
+
+Set SCM_DO_BUILD_DURING_DEPLOYMENT=false before the first deploy.
+Portal deploys and VS Code deploys run Oryx when that setting is missing or true.
+This package is already built. Oryx must not run npm install or npm run build.
+
+Runtime: NODE:22-lts
+Startup command: node server/index.mjs
+WebSockets: On
+App settings:
+  SCM_DO_BUILD_DURING_DEPLOYMENT=false
+  WEBSITE_NODE_DEFAULT_VERSION=~22
+
+This package contains the production client, a bundled server, and a runtime
+package.json whose only script is start. It has no dependencies. Do not run
+npm install on the instance. The process listens on PORT.
+
+az webapp config appsettings set \
+  --resource-group <resource-group> \
+  --name <app-name> \
+  --settings SCM_DO_BUILD_DURING_DEPLOYMENT=false WEBSITE_NODE_DEFAULT_VERSION="~22"
+
+az webapp config set \
+  --resource-group <resource-group> \
+  --name <app-name> \
+  --startup-file "node server/index.mjs" \
+  --web-sockets-enabled true
+
+az webapp deploy \
+  --resource-group <resource-group> \
+  --name <app-name> \
+  --src-path hoenn-together-azure.zip \
+  --type zip

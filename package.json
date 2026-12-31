@@ -13,7 +13,8 @@
     "start": "node server/index.mjs",
     "test": "node --test test/*.test.mjs",
     "check:no-rom": "node scripts/check-no-rom.mjs",
-    "check:same-origin": "node scripts/check-same-origin.mjs && node scripts/check-browser-origin.mjs"
+    "check:same-origin": "node scripts/check-same-origin.mjs && node scripts/check-browser-origin.mjs",
+    "package:azure": "node scripts/package-azure.mjs"
   },
   "dependencies": {
     "@nostplay/mgba-core": "1.0.3",

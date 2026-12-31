@@ -93,16 +93,14 @@ Clients send a ping about every 25 seconds, and the server sends WebSocket pings
 
 ### Zip deploy with the Azure CLI
 
-Build locally so the F1 instance does not spend its CPU quota on `vite build`. Bundle the server so the zip does not need `node_modules` at runtime.
+Build locally so the F1 instance does not spend its CPU quota on `vite build`. The packaging script bundles the server and writes a runtime `package.json` whose only script is `start`. That file has no dependencies, so a deploy cannot run `npm run build` or look for `scripts/copy-wasm.mjs`.
+
+Set `SCM_DO_BUILD_DURING_DEPLOYMENT=false` before the first deploy. Portal deploys and VS Code deploys run Oryx when that setting is missing or true.
 
 ```bash
 npm install
 npm run build
-npx esbuild server/index.mjs --bundle --platform=node --format=esm --outfile=server/index.mjs --banner:js="import { createRequire } from 'module'; const require = createRequire(import.meta.url);"
-
-# Zip the production client, the bundled server, and package.json.
-# The running app must not npm-install or download anything.
-zip -r ../hoenn-together-azure.zip dist server/index.mjs package.json
+node scripts/package-azure.mjs --out ../hoenn-together-azure.zip
 ```
 
 ```bash
@@ -120,16 +118,16 @@ az webapp create \
   --name <app-name> \
   --runtime "NODE:22-lts"
 
+az webapp config appsettings set \
+  --resource-group <resource-group> \
+  --name <app-name> \
+  --settings SCM_DO_BUILD_DURING_DEPLOYMENT=false WEBSITE_NODE_DEFAULT_VERSION="~22"
+
 az webapp config set \
   --resource-group <resource-group> \
   --name <app-name> \
   --startup-file "node server/index.mjs" \
   --web-sockets-enabled true
-
-az webapp config appsettings set \
-  --resource-group <resource-group> \
-  --name <app-name> \
-  --settings SCM_DO_BUILD_DURING_DEPLOYMENT=false WEBSITE_NODE_DEFAULT_VERSION="~22"
 
 az webapp deploy \
   --resource-group <resource-group> \
@@ -142,7 +140,7 @@ az webapp deploy \
 
 Linux App Service does not use `web.config`. That file is included only for a Windows App Service deploy, where it sets the Node handler. On Linux, the startup command above is what matters.
 
-If you instead let Azure build the app, set `SCM_DO_BUILD_DURING_DEPLOYMENT=true` and include source files. That install happens at deploy time. After the app is running, the server does not fetch packages, patches, fonts, or emulator files from anywhere else.
+Do not set `SCM_DO_BUILD_DURING_DEPLOYMENT=true` for this zip. The package is already built, and the runtime `package.json` has no build script. After the app is running, the server does not fetch packages, patches, fonts, or emulator files from anywhere else.
 
 ## Restricted network
 
@@ -163,7 +161,7 @@ A manual workflow is in [`.github/workflows/azure-f1.yml`](.github/workflows/azu
 - `AZURE_WEBAPP_NAME`
 - `AZURE_RESOURCE_GROUP`
 
-Then run the workflow. It builds, checks same-origin output, prunes dev dependencies, and zip-deploys `node_modules` with the app so the running server does not install packages.
+Then run the workflow. It builds, checks same-origin output, writes the runtime zip with `scripts/package-azure.mjs`, sets `SCM_DO_BUILD_DURING_DEPLOYMENT=false`, and zip-deploys that package so the running server does not install packages.
 
 ## Known limits
 
