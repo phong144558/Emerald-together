@@ -5,6 +5,9 @@ public/mgba/
 *.sav
 *.ss
 *.srm
+*.zip
+*.7z
+public/fbneo/
 .env
 .DS_Store
 coverage/

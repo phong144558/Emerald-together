@@ -37,7 +37,7 @@ const app = document.querySelector<HTMLDivElement>("#app")!;
 app.innerHTML = `
   <header>
     <div>
-      <p class="eyebrow">Play Pokemon Emerald with friends</p>
+      <p class="eyebrow"><a href="/">All games</a> · Play Pokemon Emerald with friends</p>
       <h1>Emerald Together</h1>
     </div>
     <p id="status" class="status">Load your Pokemon Emerald (USA/Europe) ROM.</p>

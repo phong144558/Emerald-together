@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { WebSocketServer } from "ws";
 import { RoomHub, MAX_CONNECTIONS, clientIdFromRequest } from "./rooms.mjs";
+import { ArcadeHub } from "./arcade.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
@@ -45,7 +46,7 @@ app.use((req, res, next) => {
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
-    connections: hub.connectionCount(),
+    connections: hub.connectionCount() + arcade.connectionCount(),
     maxConnections: MAX_CONNECTIONS,
   });
 });
@@ -66,21 +67,30 @@ app.get("*", (req, res, next) => {
 
 const server = http.createServer(app);
 const hub = new RoomHub();
+const arcade = new ArcadeHub();
 
 const wss = new WebSocketServer({
   noServer: true,
   perMessageDeflate: false,
   maxPayload: 16384,
 });
+const arcadeWss = new WebSocketServer({
+  noServer: true,
+  perMessageDeflate: false,
+  maxPayload: 262144,
+});
 
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url || "/", "http://localhost");
-  if (url.pathname !== "/ws") {
+  const arcadePath = url.pathname === "/ws/arcade";
+  if (url.pathname !== "/ws" && !arcadePath) {
     socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
     socket.destroy();
     return;
   }
-  if (!hub.allowsConnection(clientIdFromRequest(req))) {
+  const total = hub.connectionCount() + arcade.connectionCount();
+  const emeraldOk = hub.allowsConnection(clientIdFromRequest(req));
+  if (total >= MAX_CONNECTIONS && (arcadePath || !emeraldOk)) {
     const body = "This server allows 4 WebSocket connections. All seats are taken.";
     socket.write(
       "HTTP/1.1 503 Service Unavailable\r\n" +
@@ -92,13 +102,17 @@ server.on("upgrade", (req, socket, head) => {
     socket.destroy();
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => {
-    wss.emit("connection", ws, req);
+  const serverWs = arcadePath ? arcadeWss : wss;
+  serverWs.handleUpgrade(req, socket, head, (ws) => {
+    serverWs.emit("connection", ws, req);
   });
 });
 
 wss.on("connection", (ws, req) => {
   hub.accept(ws, req);
+});
+arcadeWss.on("connection", (ws, req) => {
+  arcade.accept(ws, req);
 });
 
 const heartbeat = setInterval(() => {
@@ -113,6 +127,7 @@ server.listen(port, host, () => {
 function shutdown() {
   clearInterval(heartbeat);
   hub.closeAll();
+  arcade.closeAll();
   server.close(() => process.exit(0));
 }
 process.on("SIGINT", shutdown);

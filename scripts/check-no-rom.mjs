@@ -3,8 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const bannedExt = new Set([".gba", ".gb", ".gbc", ".sav", ".srm", ".bios"]);
-const bannedNames = [/gba_bios/i, /bios\.bin$/i, /pokemon.*emerald/i];
+const bannedExt = new Set([".gba", ".gb", ".gbc", ".sav", ".srm", ".bios", ".zip", ".7z"]);
+const bannedNames = [/gba_bios/i, /bios\.bin$/i, /pokemon.*emerald/i, /^neogeo\.zip$/i, /kof\d+/i, /sf2/i, /ssf2/i, /mvsc/i, /samsho/i];
 const skip = new Set(["node_modules", ".git", "dist"]);
 
 const hits = [];

@@ -30,6 +30,20 @@ h1, h2, p { margin: 0; }
 h1 { font-size: 2rem; letter-spacing: -0.03em; }
 h2 { font-size: 0.95rem; margin-bottom: 10px; }
 .eyebrow { color: var(--accent); text-transform: uppercase; letter-spacing: 0.12em; font-size: 0.72rem; }
+.eyebrow a { color: inherit; }
+.landing { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; padding: 24px 0; }
+.landing-card {
+  display: block;
+  background: color-mix(in srgb, var(--panel) 92%, black);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 20px;
+  color: inherit;
+  text-decoration: none;
+}
+.landing-card p { color: var(--muted); margin-top: 8px; }
+.arcade-canvas { width: min(720px, 100%); background: #000; image-rendering: pixelated; }
+.ping { font-variant-numeric: tabular-nums; }
 .status, .muted, .note { color: var(--muted); }
 .note { margin-top: 8px; font-size: 0.9rem; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; padding-bottom: 16px; flex: 1; min-height: 0; overflow: hidden; }
